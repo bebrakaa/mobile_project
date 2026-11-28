@@ -1,0 +1,150 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { randomUUID } from 'expo-crypto';
+import { File, Paths } from 'expo-file-system';
+import * as Location from 'expo-location';
+import { useEffect, useState } from 'react';
+import { Image, Text, View } from 'react-native';
+import { api, ApiError, message, type Catalog, type Point, type ReportDetail, type Session } from './api';
+import { ReportMap } from './map';
+import { selectPhoto } from './photo';
+import { Button, Field, Loading, PageView, ui } from './ui';
+
+type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
+const emptyDraft = (): Draft => ({ requestKey: randomUUID(), description: '', address: '', typeId: '', districtId: '', latitude: '', longitude: '', photo: '' });
+const coordinate = (value: string) => value.trim() ? Number(value.replace(',', '.')) : NaN;
+
+export function NewReport({ session, onCreated }: { session: Session; onCreated: (id: number) => void }) {
+  const key = `report-draft-${session.user.id}`;
+  const [draft, setDraft] = useState(emptyDraft);
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [auxBusy, setAuxBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [fields, setFields] = useState<string[]>([]);
+  const [center, setCenter] = useState<Point | null>(null);
+
+  function set<K extends keyof Draft>(field: K, value: Draft[K]) {
+    setDraft(old => ({ ...old, [field]: value }));
+    setFields(old => old.filter(name => name !== field));
+  }
+  function setPoint(point: Point) {
+    set('latitude', point.latitude.toFixed(6));
+    set('longitude', point.longitude.toFixed(6));
+  }
+  async function loadCatalog() {
+    try { setCatalog(await api<Catalog>('/catalog', session.token)); }
+    catch (failure) { setError(message(failure)); }
+  }
+  useEffect(() => {
+    void AsyncStorage.getItem(key).then(value => {
+      if (!value) return;
+      const stored = JSON.parse(value) as Draft;
+      setDraft(stored);
+      const latitude = coordinate(stored.latitude);
+      const longitude = coordinate(stored.longitude);
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) setCenter({ latitude, longitude });
+    }).catch(failure => setError(message(failure))).finally(() => setReady(true));
+    void loadCatalog();
+  }, [key, session.token]);
+  useEffect(() => {
+    if (ready && !draft.pending) void AsyncStorage.setItem(key, JSON.stringify(draft)).catch(failure => setError(message(failure)));
+  }, [draft, key, ready]);
+
+  async function locate() {
+    setAuxBusy(true);
+    setError('');
+    try {
+      if (!(await Location.requestForegroundPermissionsAsync()).granted) throw new Error('Доступ к GPS закрыт. Выберите точку на карте или введите координаты.');
+      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setPoint(coords);
+      setCenter({ latitude: coords.latitude, longitude: coords.longitude });
+    } catch (failure) { setError(message(failure)); }
+    finally { setAuxBusy(false); }
+  }
+
+  async function addPhoto(camera: boolean) {
+    setAuxBusy(true);
+    setError('');
+    try {
+      const image = await selectPhoto(camera);
+      if (!image) return;
+      const file = new File(Paths.document, `report-${draft.requestKey}-${randomUUID()}.jpg`);
+      new File(image.uri).copy(file);
+      if (draft.photo) {
+        const previous = new File(draft.photo);
+        if (previous.exists) previous.delete();
+      }
+      set('photo', file.uri);
+    } catch (failure) { setError(message(failure)); }
+    finally { setAuxBusy(false); }
+  }
+
+  async function submit() {
+    const latitude = coordinate(draft.latitude);
+    const longitude = coordinate(draft.longitude);
+    const invalid = [
+      !draft.typeId && 'typeId', draft.description.trim().length < 10 && 'description',
+      draft.address.trim().length < 3 && 'address', !(Math.abs(latitude) <= 90) && 'latitude',
+      !(Math.abs(longitude) <= 180) && 'longitude', !draft.photo && 'photo',
+    ].filter((field): field is string => typeof field === 'string');
+    setFields(invalid);
+    if (invalid.length) { setError('Проверьте отмеченные поля.'); return; }
+    setBusy(true);
+    setError('');
+    try {
+      const file = new File(draft.photo);
+      const photo = await file.base64();
+      const pending = { ...draft, pending: true };
+      await AsyncStorage.setItem(key, JSON.stringify(pending));
+      setDraft(pending);
+      const created = await api<ReportDetail>('/reports', session.token, 'POST', {
+        requestKey: draft.requestKey, typeId: draft.typeId, districtId: draft.districtId || undefined,
+        description: draft.description, address: draft.address, latitude, longitude, photo,
+      });
+      setReady(false);
+      const removed = await AsyncStorage.removeItem(key).then(() => true, () => false);
+      if (removed && file.exists) {
+        try { file.delete(); } catch { /* The submitted report is already stored on the server. */ }
+      }
+      onCreated(created.id);
+    } catch (failure) {
+      setError(message(failure));
+      if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 409) {
+        setFields(failure.fields);
+        setDraft(old => ({ ...old, pending: false }));
+      }
+    } finally { setBusy(false); }
+  }
+
+  if (!ready) return <PageView><Loading /></PageView>;
+  const locked = busy || draft.pending;
+  const errorFor = (field: string, hint: string) => fields.includes(field) ? hint : undefined;
+  return <PageView>
+    <Text style={ui.heading}>Что случилось?</Text>
+    <View style={ui.row}>{catalog?.types.map(type => <Button key={type.id} label={type.label} disabled={locked} secondary={draft.typeId !== type.id} onPress={() => set('typeId', type.id)} />)}</View>
+    {!catalog && <Button label="Загрузить категории" secondary onPress={() => void loadCatalog()} />}
+    {fields.includes('typeId') && <Text style={ui.error}>Выберите тип дефекта.</Text>}
+    <Field label="Описание" multiline maxLength={1500} value={draft.description} editable={!locked} onChangeText={value => set('description', value)}
+      error={errorFor('description', 'Добавьте хотя бы 10 символов.')} />
+    <Text style={ui.heading}>Где находится дефект?</Text>
+    <Field label="Адрес или ориентир" maxLength={250} value={draft.address} editable={!locked} onChangeText={value => set('address', value)}
+      error={errorFor('address', 'Укажите адрес или ориентир.')}/>
+    <View style={ui.row}>{catalog?.districts.map(district => <Button key={district.id} label={district.name} disabled={locked}
+      secondary={draft.districtId !== district.id} onPress={() => set('districtId', draft.districtId === district.id ? '' : district.id)} />)}</View>
+    <Button label="Определить моё местоположение" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void locate()} />
+    {!locked && <ReportMap initial={center} onPick={setPoint} />}
+    <Field label="Широта" value={draft.latitude} editable={!locked} onChangeText={value => set('latitude', value)} error={errorFor('latitude', 'Укажите широту от −90 до 90.')} />
+    <Field label="Долгота" value={draft.longitude} editable={!locked} onChangeText={value => set('longitude', value)} error={errorFor('longitude', 'Укажите долготу от −180 до 180.')} />
+    <Text style={ui.heading}>Фотография</Text>
+    {draft.photo ? <Image source={{ uri: draft.photo }} style={{ width: '100%', height: 185, borderRadius: 10 }} accessibilityLabel="Фото дефекта" /> : null}
+    <View style={ui.row}>
+      <Button label="Снять фото" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(true)} />
+      <Button label="Из галереи" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(false)} />
+    </View>
+    {fields.includes('photo') && <Text style={ui.error}>Приложите фото дефекта.</Text>}
+    {draft.pending && <Text style={ui.muted}>Если отправка прервалась, повторите её. При сохранённой заявке откроется её карточка.</Text>}
+    {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
+    <Button label={busy ? 'Отправка…' : draft.pending ? 'Повторить отправку' : 'Отправить заявку'} disabled={busy || auxBusy} onPress={() => void submit()} />
+  </PageView>;
+}
