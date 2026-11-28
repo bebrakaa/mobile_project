@@ -1,0 +1,214 @@
+"""Drive the installed Android app through a real report on the isolated API."""
+
+import binascii
+import re
+import struct
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+import zlib
+from pathlib import Path
+
+PACKAGE = "ru.bebrakaa.roadmonitor"
+OUTPUT = Path("acceptance-output")
+ADDRESS = "Road Test Avenue 12"
+RESIDENT = "resident@example.test"
+RESIDENT_PASSWORD = "RoadTestResident2026"
+INSPECTOR = "inspector@example.test"
+INSPECTOR_PASSWORD = "RoadTestInspector2026"
+WIDTH, HEIGHT = 1080, 2160
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, check=True, timeout=30).stdout
+
+
+def screenshot(name):
+    (OUTPUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def ui():
+    adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/window.xml")
+    raw = adb("exec-out", "cat", "/sdcard/window.xml")
+    return list(ET.fromstring(raw).iter("node"))
+
+
+def matches(node, label, pattern, field):
+    if field and "EditText" not in node.get("class", ""):
+        return False
+    values = [node.get("text", ""), node.get("content-desc", "")]
+    return any(re.search(label, value) if pattern else value == label for value in values)
+
+
+def center(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def swipe(up=True):
+    # Leave the map WebView outside the gesture so the form, not the map, scrolls.
+    start, end = (1700, 685) if up else (685, 1700)
+    adb("shell", "input", "swipe", "28", str(start), "28", str(end), "420")
+    time.sleep(.4)
+
+
+def find(label, *, pattern=False, field=False, scroll=0, timeout=30):
+    deadline = time.monotonic() + timeout
+    swipes = 0
+    while time.monotonic() < deadline:
+        nodes = ui()
+        for node in nodes:
+            if matches(node, label, pattern, field) and node.get("enabled") != "false":
+                return node
+        if swipes < abs(scroll):
+            swipe(scroll > 0)
+            swipes += 1
+        else:
+            time.sleep(.5)
+    raise AssertionError(f"Visible Android control not found: {label!r}")
+
+
+def tap(label, **options):
+    x, y = center(find(label, **options))
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.4)
+
+
+def enter(label, value, *, scroll=0):
+    tap(label, field=True, scroll=scroll)
+    adb("shell", "input", "text", value.replace(" ", "%s"))
+    state = adb("shell", "dumpsys", "input_method")
+    if b"mInputShown=true" in state or b"mIsInputViewShown=true" in state:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(.3)
+
+
+def back():
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(.4)
+
+
+def open_app():
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+
+
+def fixture_photo():
+    """Create a synthetic image with a dark surface and a visible defect."""
+    width, height = 640, 360
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            texture = (x * 17 + y * 31 + (x * y) % 17) % 24
+            cavity = ((x - 300) / 105) ** 2 + ((y - 215) / 45) ** 2 < 1
+            value = (36 if cavity else 87) + texture
+            rows.extend((value, value, value - 4))
+
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", binascii.crc32(name + data))
+
+    photo = OUTPUT / "fixture-road.png"
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    photo.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                      + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    remote = "/sdcard/DCIM/Camera/RoadMonitorTest.png"
+    adb("shell", "mkdir", "-p", "/sdcard/DCIM/Camera")
+    adb("push", str(photo), remote)
+    adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+        "-d", "file://" + remote)
+
+
+def choose_photo():
+    tap("Из галереи", scroll=3)
+    tap(r"(?i)photo taken|photo on|roadmonitortest|изображение от|фото от", pattern=True)
+
+
+def sign_in(email, password):
+    enter("Email", email)
+    enter("Пароль", password)
+    tap("Войти", scroll=2)
+
+
+def logout():
+    tap("Профиль")
+    tap("Выйти", scroll=4)
+    find("Войти", scroll=2)
+
+
+def run():
+    print("01 Register the resident through Android.")
+    fixture_photo()
+    open_app()
+    tap("Создать аккаунт", scroll=2)
+    enter("Имя", "Road Test Resident")
+    enter("Email", RESIDENT)
+    enter("Пароль", RESIDENT_PASSWORD)
+    tap("Зарегистрироваться", scroll=2)
+    find("Мои заявки")
+    screenshot("01-resident")
+
+    print("02 Select a point without granting location and validate the form.")
+    tap(r"Новая заявка", pattern=True)
+    tap("Дорожное покрытие")
+    enter("Описание", "Pothole next to the test bus stop.", scroll=2)
+    enter("Адрес или ориентир", ADDRESS, scroll=2)
+    tap("Определить моё местоположение", scroll=2)
+    tap(r"(?i)^don.t allow$|^запретить$|^не разрешать$", pattern=True)
+    enter("Широта", "56.129000", scroll=3)
+    enter("Долгота", "40.407000", scroll=2)
+    tap("Отправить заявку", scroll=3)
+    find("Приложите фото дефекта.", scroll=-1)
+    screenshot("02-validation")
+
+    print("03 Submit the draft with a photo from the Android gallery.")
+    choose_photo()
+    find("Фото дефекта", scroll=1)
+    tap("Отправить заявку", scroll=3)
+    find(r"^Заявка № \d+$", pattern=True)
+    find("На модерации")
+    screenshot("03-pending")
+    back()
+    logout()
+
+    print("04 Process the same report as an inspector.")
+    sign_in(INSPECTOR, INSPECTOR_PASSWORD)
+    find("Очередь заявок")
+    tap(ADDRESS, pattern=True, scroll=3)
+    tap("Принять заявку", scroll=5)
+    enter("Результат осмотра", "Pothole confirmed during inspection.", scroll=4)
+    enter("Площадь, м²", "0.75", scroll=3)
+    enter("Задание", "Repair the damaged pavement.", scroll=3)
+    tap("Назначить работы", scroll=3)
+    enter("Комментарий к результату", "Pavement repaired.", scroll=4)
+    choose_photo()
+    find("Фото результата", scroll=1)
+    tap("Передать на приёмку", scroll=3)
+    tap("Принять работы", scroll=3)
+    tap(r"(?i)^подтвердить$", pattern=True)
+    find("Срок работ", scroll=-5)
+    screenshot("04-inspection")
+    back()
+    logout()
+
+    print("05 Confirm the same address, accepted work, photos and history as resident.")
+    sign_in(RESIDENT, RESIDENT_PASSWORD)
+    tap(ADDRESS, pattern=True, scroll=3)
+    find("Выполнена")
+    screenshot("05-completed")
+    tap(r"^После работ", pattern=True, scroll=4)
+    find("Фотография заявки", scroll=2)
+    screenshot("06-after-photo")
+    find("История заявки", scroll=3)
+    find("На модерации", scroll=3)
+    screenshot("07-history")
+    print("PASS: complete Android workflow with lifecycle, photos and history.")
+
+
+if __name__ == "__main__":
+    OUTPUT.mkdir(exist_ok=True)
+    try:
+        run()
+    except Exception:
+        screenshot("failure")
+        (OUTPUT / "failure.xml").write_bytes(adb("exec-out", "cat", "/sdcard/window.xml"))
+        raise
