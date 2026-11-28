@@ -16,7 +16,6 @@ RESIDENT = "resident@example.test"
 RESIDENT_PASSWORD = "RoadTestResident2026"
 INSPECTOR = "inspector@example.test"
 INSPECTOR_PASSWORD = "RoadTestInspector2026"
-WIDTH, HEIGHT = 1080, 2160
 
 
 def adb(*args):
@@ -190,17 +189,30 @@ def run():
     back()
     logout()
 
-    print("05 Confirm the same address, accepted work, photos and history as resident.")
+    print("05 Confirm the map marker opens the completed report as resident.")
     sign_in(RESIDENT, RESIDENT_PASSWORD)
-    tap(ADDRESS, pattern=True, scroll=3)
+    tap("Карта")
+    find("Карта заявок")
+    find("Leaflet", pattern=True, timeout=45)
+    webview = next(node for node in ui() if node.get("class") == "android.webkit.WebView")
+    x, y = center(webview)
+    screenshot("05-map")
+    adb("shell", "input", "tap", str(x), str(y))
     find("Выполнена")
-    screenshot("05-completed")
+    find(ADDRESS)
+    screenshot("06-completed")
+
+    print("06 Verify both protected photos finish loading and check the status history.")
     tap(r"^После работ", pattern=True, scroll=4)
+    swipe()
     find("Фотография заявки", scroll=2)
-    screenshot("06-after-photo")
+    screenshot("07-after-photo")
+    tap("До работ", scroll=-3)
+    find("Фотография заявки", scroll=2)
+    screenshot("08-before-photo")
     find("История заявки", scroll=3)
     find("На модерации", scroll=3)
-    screenshot("07-history")
+    screenshot("09-history")
     print("PASS: complete Android workflow with lifecycle, photos and history.")
 
 

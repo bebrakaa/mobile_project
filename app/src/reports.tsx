@@ -163,9 +163,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         <View style={ui.row}>{report.photos.map((item, index) => <Button key={item.id} secondary
           label={item.kind === 'BEFORE' ? 'До работ' : `После работ · ${index + 1}`}
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
-        {activePhoto && <Image source={{ uri: `${baseUrl}/api/reports/${id}/photos/${activePhoto}`,
-          headers: { Authorization: `Bearer ${session.token}` }, cache: 'reload' }}
-          accessibilityLabel="Фотография заявки" resizeMode="contain" style={{ height: 230, width: '100%' }} />}
+        {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
       {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {inspector && report.status === 'PENDING' && <View style={ui.card}>
@@ -186,6 +184,34 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
     {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
     <Button secondary label="Обновить карточку" disabled={loading} onPress={() => void load()} />
   </PageView>;
+}
+
+function ReportPhoto({ reportId, photoId, token }: { reportId: number; photoId: string; token: string }) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  if (status === 'error') return <>
+    <Text accessibilityRole="alert" style={ui.error}>Не удалось загрузить фотографию.</Text>
+    <Button label="Загрузить фото повторно" secondary onPress={() => {
+      setStatus('loading');
+      setAttempt(attempt + 1);
+    }} />
+  </>;
+
+  return <>
+    {status === 'loading' && <Loading />}
+    <Image
+      key={attempt}
+      // The Android Image component forwards request headers from the source array.
+      source={[{ uri: `${baseUrl}/api/reports/${reportId}/photos/${photoId}`,
+        headers: { Authorization: `Bearer ${token}` }, cache: 'reload' }]}
+      accessible={status === 'ready'}
+      accessibilityLabel={status === 'ready' ? 'Фотография заявки' : undefined}
+      onLoad={() => setStatus('ready')}
+      onError={() => setStatus('error')}
+      resizeMode="contain"
+      style={{ height: 230, width: '100%' }}
+    />
+  </>;
 }
 
 function InspectorActions({ report, token, onUpdated, onRefresh }: {
