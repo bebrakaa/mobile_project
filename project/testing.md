@@ -10,6 +10,9 @@
 | Интеграционный тест API | Регистрация и вход, невозможность присвоить себе роль инспектора, доступ к заявкам и фото, параллельная подача и смена статуса, полный цикл с историей и двумя фото |
 | Android-бандл | Metro собрал Hermes-бандл |
 | Документация | 8 Markdown-файлов разобраны парсером, 18 локальных ссылок и изображений проверены |
+| GitHub Actions | API и Android завершились успешно. [Запуск](https://github.com/bebrakaa/mobile_project/actions/runs/46179565169) · [Отладочный APK](https://github.com/bebrakaa/mobile_project/actions/runs/46179565169/artifacts/15277665793) |
+
+На Windows настройка `JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8` позволяет Gradle прочитать пути с кириллицей. Для нативной сборки используйте версию Gradle из wrapper Expo. Отладочный APK из CI следует запускать с Metro. Для RuStore нужна отдельная подписанная release-сборка.
 
 ## Приёмка на Android
 
