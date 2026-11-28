@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import test from 'node:test';
+import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { createApi } from '../src/api.ts';
+
+test('REST: заявки, гонки, доступ и целостность истории', async t => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) throw new Error('Укажите TEST_DATABASE_URL отдельной тестовой базы с применёнными миграциями.');
+  if (url === process.env.DATABASE_URL) throw new Error('Тестовая база должна отличаться от рабочей.');
+  const db = new PrismaClient({ datasourceUrl: url });
+  t.after(() => db.$disconnect());
+  const testId = randomUUID();
+  const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2 } });
+  const emails = ['resident', 'other', 'inspector'].map(name => `${name}-${testId}@example.test`);
+  t.after(async () => {
+    await db.defect.deleteMany({ where: { typeId: type.id } });
+    await db.user.deleteMany({ where: { email: { in: emails } } });
+    await db.defectType.delete({ where: { id: type.id } });
+  });
+  const password = 'road-Action-2026';
+  await db.user.create({
+    data: { email: emails[2], name: 'Инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
+  });
+  const server = createApi(db, randomUUID()).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}/api`;
+  function request(path: string, method = 'GET', token?: string, body?: unknown) {
+    return fetch(base + path, {
+      method, headers: {
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+  async function register(email: string) {
+    const response = await request('/auth/register', 'POST', undefined, { email, password, name: 'Житель', role: 'INSPECTOR' });
+    assert.equal(response.status, 201);
+    const account = await response.json();
+    assert.equal(account.user.role, 'RESIDENT');
+    return account.token as string;
+  }
+  const resident = await register(emails[0]);
+  const other = await register(emails[1]);
+  assert.equal((await request('/auth/login', 'POST', undefined, { email: emails[2], password: 'wrong' })).status, 401);
+  const login = await request('/auth/login', 'POST', undefined, { email: emails[2], password });
+  assert.equal(login.status, 200);
+  const inspector = (await login.json()).token as string;
+  const photo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA2sAAAAASUVORK5CYII=';
+  const input = {
+    requestKey: randomUUID(), typeId: type.id, address: 'ул. Горького, 59',
+    latitude: 56.12, longitude: 40.4, description: 'Выбоина возле остановки', photo,
+  };
+  const attempts = await Promise.all(Array.from({ length: 2 }, () => request('/reports', 'POST', resident, input)));
+  assert.deepEqual(attempts.map(response => response.status).sort(), [200, 201]);
+  const [report, repeated] = await Promise.all(attempts.map(response => response.json()));
+  assert.equal(report.id, repeated.id);
+  const path = `/reports/${report.id}`;
+  assert.equal((await request(path, 'GET', other)).status, 404);
+  assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', other)).status, 404);
+  assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', resident)).status, 200);
+  assert.equal((await request('/reports', 'POST', resident, { ...input, description: 'Иное описание дефекта' })).status, 409);
+  const update = (token: string, payload: object) => request(`${path}/status`, 'PATCH', token, payload);
+  assert.equal((await update(resident, { status: 'ACCEPTED', version: 1 })).status, 403);
+  const approvals = await Promise.all(Array.from({ length: 2 }, () => update(inspector, { status: 'ACCEPTED', version: 1 })));
+  assert.deepEqual(approvals.map(response => response.status).sort(), [200, 409]);
+  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 2 })).status, 422);
+  assert.equal((await update(inspector, {
+    status: 'IN_PROGRESS', version: 2, severity: 3, area: 0.4, note: 'Зафиксирован дефект',
+    deadline: new Date(Date.now() + 86_400_000).toISOString(), instruction: 'Заделать выбоину',
+  })).status, 200);
+  assert.equal((await update(inspector, { status: 'REVIEW', version: 3, note: 'Дефект устранён', photo })).status, 200);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 4 })).status, 422);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 4, confirmed: true })).status, 200);
+  const result = await (await request(path, 'GET', resident)).json();
+  assert.deepEqual(result.history.map((entry: { status: string }) => entry.status), ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'ACCEPTED', 'PENDING']);
+  assert.equal(result.photos.length, 2);
+  assert.equal(result.task.instruction, undefined);
+  assert.equal(result.deadlineState, 'DONE');
+});

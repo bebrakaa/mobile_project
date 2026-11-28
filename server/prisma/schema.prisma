@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  RESIDENT
+  INSPECTOR
+}
+
+enum Status {
+  PENDING
+  ACCEPTED
+  IN_PROGRESS
+  REVIEW
+  COMPLETED
+  REJECTED
+}
+
+enum PhotoKind {
+  BEFORE
+  AFTER
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(RESIDENT)
+  createdAt    DateTime @default(now())
+  reports      Defect[] @relation("author")
+  assignments  Defect[] @relation("inspector")
+  history      StatusHistory[]
+}
+
+model DefectType {
+  id      String   @id
+  label   String
+  weight  Int
+  defects Defect[]
+}
+
+model District {
+  id      String   @id
+  name    String
+  defects Defect[]
+}
+
+model Defect {
+  id             Int          @id @default(autoincrement())
+  requestKey     String
+  requestHash    String
+  version        Int          @default(1)
+  status         Status       @default(PENDING)
+  description    String
+  address        String
+  latitude       Float
+  longitude      Float
+  severity       Int?
+  area           Float?
+  inspectionNote String?
+  priority       Int?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  authorId       String
+  author         User         @relation("author", fields: [authorId], references: [id])
+  inspectorId    String?
+  inspector      User?        @relation("inspector", fields: [inspectorId], references: [id])
+  typeId         String
+  type           DefectType   @relation(fields: [typeId], references: [id])
+  districtId     String?
+  district       District?    @relation(fields: [districtId], references: [id])
+  photos         DefectPhoto[]
+  history        StatusHistory[]
+  task           Task?
+
+  @@unique([authorId, requestKey])
+  @@index([status, id])
+  @@index([authorId, id])
+  @@index([typeId, latitude, longitude])
+}
+
+model DefectPhoto {
+  id        String    @id @default(uuid())
+  kind      PhotoKind
+  mime      String
+  data      Bytes
+  defectId  Int
+  defect    Defect    @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+}
+
+model StatusHistory {
+  id        Int      @id @default(autoincrement())
+  status    Status
+  note      String?
+  createdAt DateTime @default(now())
+  defectId  Int
+  defect    Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id])
+
+  @@index([defectId, id])
+}
+
+model Task {
+  id          Int      @id @default(autoincrement())
+  defectId    Int      @unique
+  defect      Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  instruction String
+  deadline    DateTime
+  completedAt DateTime?
+}
