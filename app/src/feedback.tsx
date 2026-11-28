@@ -8,6 +8,7 @@ export function UpdateCard({ entry, onOpen }: { entry: ReportUpdate; onOpen: () 
     <Text style={ui.eyebrow}>{entry.readAt ? '' : 'Новое · '}№ {entry.defect.id} · {localDate(entry.createdAt)}</Text>
     <Text style={ui.heading}>{entry.defect.address}</Text>
     <Badge status={entry.status} />
+    {entry.note ? <Text style={ui.muted}>{entry.note}</Text> : null}
     <Button label="Открыть заявку" secondary onPress={onOpen} />
   </View>;
 }

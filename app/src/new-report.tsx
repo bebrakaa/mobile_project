@@ -7,7 +7,7 @@ import { Image, Text, View } from 'react-native';
 import { api, ApiError, message, type Catalog, type Point, type ReportDetail, type Session } from './api';
 import { ReportMap } from './map';
 import { selectPhoto } from './photo';
-import { Button, Field, Loading, PageView, ui } from './ui';
+import { Button, Choice, Field, Loading, PageView, ui } from './ui';
 
 type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
 const emptyDraft = (): Draft => ({ requestKey: randomUUID(), description: '', address: '', typeId: '', districtId: '', latitude: '', longitude: '', photo: '' });
@@ -92,22 +92,45 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     if (invalid.length) { setError('Проверьте отмеченные поля.'); return; }
     setBusy(true);
     setError('');
-    try {
-      const file = new File(draft.photo);
-      const photo = await file.base64();
-      const pending = { ...draft, pending: true };
-      await AsyncStorage.setItem(key, JSON.stringify(pending));
-      setDraft(pending);
-      const created = await api<ReportDetail>('/reports', session.token, 'POST', {
-        requestKey: draft.requestKey, typeId: draft.typeId, districtId: draft.districtId || undefined,
-        description: draft.description, address: draft.address, latitude, longitude, photo,
-      });
+    async function finish(id: number, file: File) {
       setReady(false);
       const removed = await AsyncStorage.removeItem(key).then(() => true, () => false);
       if (removed && file.exists) {
         try { file.delete(); } catch { /* The submitted report is already stored on the server. */ }
       }
-      onCreated(created.id);
+      onCreated(id);
+    }
+    try {
+      const file = new File(draft.photo);
+      if (!file.exists) {
+        if (draft.pending) {
+          try {
+            const result = await api<{ id: number }>(`/reports/request/${draft.requestKey}`, session.token);
+            await finish(result.id, file);
+            return;
+          } catch (failure) {
+            if (!(failure instanceof ApiError && failure.status === 404)) throw failure;
+          }
+        }
+        setDraft(old => ({ ...old, pending: false, photo: '' }));
+        setFields(['photo']);
+        throw new Error('Файл фотографии недоступен. Приложите фото снова.');
+      }
+      const photo = await file.base64();
+      const pending = { ...draft, pending: true };
+      await AsyncStorage.setItem(key, JSON.stringify(pending));
+      setDraft(pending);
+      try {
+        const created = await api<ReportDetail>('/reports', session.token, 'POST', {
+          requestKey: draft.requestKey, typeId: draft.typeId, districtId: draft.districtId || undefined,
+          description: draft.description, address: draft.address, latitude, longitude, photo,
+        });
+        await finish(created.id, file);
+      } catch (failure) {
+        if (!(failure instanceof ApiError && failure.status === 409)) throw failure;
+        const result = await api<{ id: number }>(`/reports/request/${draft.requestKey}`, session.token);
+        await finish(result.id, file);
+      }
     } catch (failure) {
       setError(message(failure));
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 409) {
@@ -121,8 +144,9 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
   const locked = busy || draft.pending;
   const errorFor = (field: string, hint: string) => fields.includes(field) ? hint : undefined;
   return <PageView>
-    <Text style={ui.heading}>Что случилось?</Text>
-    <View style={ui.row}>{catalog?.types.map(type => <Button key={type.id} label={type.label} disabled={locked} secondary={draft.typeId !== type.id} onPress={() => set('typeId', type.id)} />)}</View>
+    <Text style={ui.title}>Что случилось?</Text>
+    <Text style={ui.muted}>Выберите категорию, укажите место и приложите фото дефекта. Черновик сохраняется на устройстве.</Text>
+    <View style={ui.row}>{catalog?.types.map(type => <Choice key={type.id} label={type.label} disabled={locked} selected={draft.typeId === type.id} onPress={() => set('typeId', type.id)} />)}</View>
     {!catalog && <Button label="Загрузить категории" secondary onPress={() => void loadCatalog()} />}
     {fields.includes('typeId') && <Text style={ui.error}>Выберите тип дефекта.</Text>}
     <Field label="Описание" multiline maxLength={1500} value={draft.description} editable={!locked} onChangeText={value => set('description', value)}
@@ -130,8 +154,9 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     <Text style={ui.heading}>Где находится дефект?</Text>
     <Field label="Адрес или ориентир" maxLength={250} value={draft.address} editable={!locked} onChangeText={value => set('address', value)}
       error={errorFor('address', 'Укажите адрес или ориентир.')}/>
-    <View style={ui.row}>{catalog?.districts.map(district => <Button key={district.id} label={district.name} disabled={locked}
-      secondary={draft.districtId !== district.id} onPress={() => set('districtId', draft.districtId === district.id ? '' : district.id)} />)}</View>
+    <Text style={ui.muted}>Район можно указать, если он известен.</Text>
+    <View style={ui.row}>{catalog?.districts.map(district => <Choice key={district.id} label={district.name} disabled={locked}
+      selected={draft.districtId === district.id} onPress={() => set('districtId', draft.districtId === district.id ? '' : district.id)} />)}</View>
     <Button label="Определить моё местоположение" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void locate()} />
     {!locked && <ReportMap initial={center} onPick={setPoint} />}
     <Field label="Широта" value={draft.latitude} editable={!locked} onChangeText={value => set('latitude', value)} error={errorFor('latitude', 'Укажите широту от −90 до 90.')} />

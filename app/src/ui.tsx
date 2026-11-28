@@ -50,11 +50,29 @@ export function Field({ label, error, multiline, ...props }: TextInputProps & { 
   </View>;
 }
 
+export function Choice({ label, selected, disabled, onPress }: {
+  label: string; selected: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled}
+    onPress={onPress} style={({ pressed }) => [
+      ui.secondary,
+      { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, minHeight: 44, borderWidth: 1, justifyContent: 'center' },
+      selected && { borderColor: color.accent, backgroundColor: '#F7E5D9' },
+      (pressed || disabled) && ui.disabled,
+    ]}>
+    <Text style={{ color: selected ? color.accent : color.ink, fontWeight: selected ? '700' : '500', fontSize: 14 }}>{label}</Text>
+  </Pressable>;
+}
+
 export function Badge({ status }: { status: Status }) {
-  const good = status === 'COMPLETED';
-  const rejected = status === 'REJECTED';
-  return <View style={[ui.badge, good && { backgroundColor: '#E6F1E9' }, rejected && { backgroundColor: '#F9E8E3' }]}>
-    <Text style={[ui.badgeText, good && { color: '#285A47' }, rejected && ui.error]}>{statuses[status]}</Text>
+  const palette: Record<Status, [string, string]> = {
+    PENDING: ['#F8E9D6', '#75400E'], ACCEPTED: ['#E8EFF8', '#264772'],
+    IN_PROGRESS: ['#E6F1F5', '#174F64'], REVIEW: ['#EEE8F6', '#50346E'],
+    COMPLETED: ['#E6F1E9', '#285A47'], REJECTED: ['#F9E8E3', '#A12D24'],
+  };
+  const [backgroundColor, textColor] = palette[status];
+  return <View style={[ui.badge, { backgroundColor }]}>
+    <Text style={[ui.badgeText, { color: textColor }]}>{statuses[status]}</Text>
   </View>;
 }
 

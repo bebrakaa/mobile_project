@@ -4,9 +4,10 @@ import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, ApiError, baseUrl, localDate, message, statuses, type Catalog, type MapReport, type Page, type Report, type ReportDetail, type ReportUpdate, type Session, type Status, type UpdatesPage } from './api';
 import { ReportRating, UpdateCard } from './feedback';
+import { Assignment, shareInspection } from './assignment';
 import { ReportMap } from './map';
 import { selectPhoto } from './photo';
-import { Badge, Button, color, Field, Loading, PageView, PrivacyLink, ui } from './ui';
+import { Badge, Button, Choice, color, Field, Loading, PageView, PrivacyLink, ui } from './ui';
 
 const deadlineLabels = { ON_TIME: 'По графику', DUE_SOON: 'До срока меньше суток', OVERDUE: 'Просрочена', DONE: 'В срок', LATE: 'Выполнена с опозданием' };
 
@@ -23,25 +24,30 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
 }
 
 type Section = 'list' | 'map' | 'updates' | 'profile';
+type Stats = { counts: Partial<Record<Status, number>>; overdue: number; districts: Catalog['districts'] };
 export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
   session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>;
 }) {
   const [section, setSection] = useState<Section>('list');
   const [filter, setFilter] = useState<Status | ''>('');
+  const [scope, setScope] = useState<'' | 'mine' | 'overdue'>('');
   const [page, setPage] = useState<Page>();
   const [points, setPoints] = useState<MapReport[]>();
   const [updates, setUpdates] = useState<UpdatesPage>();
-  const [stats, setStats] = useState<{ counts: Partial<Record<Status, number>>; overdue: number }>();
+  const [stats, setStats] = useState<Stats>();
+  const [district, setDistrict] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inspector = session.user.role === 'INSPECTOR';
+  const parameters = [filter && `status=${filter}`, scope && `scope=${scope}`].filter(Boolean).join('&');
+  const query = parameters ? `/reports?${parameters}` : '/reports';
 
   const load = useCallback(async (signal: { active: boolean }) => {
     setBusy(true);
     setError('');
     try {
       if (section === 'list') {
-        const data = await api<Page>(`/reports${filter ? `?status=${filter}` : ''}`, session.token);
+        const data = await api<Page>(query, session.token);
         if (signal.active) setPage(data);
       } else if (section === 'map') {
         const data = await api<MapReport[]>('/map', session.token);
@@ -50,12 +56,12 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
         const data = await api<UpdatesPage>('/updates', session.token);
         if (signal.active) setUpdates(data);
       } else if (inspector) {
-        const data = await api<{ counts: Partial<Record<Status, number>>; overdue: number }>('/stats', session.token);
+        const data = await api<Stats>(district ? `/stats?district=${encodeURIComponent(district)}` : '/stats', session.token);
         if (signal.active) setStats(data);
       }
     } catch (failure) { if (signal.active) setError(message(failure)); }
     finally { if (signal.active) setBusy(false); }
-  }, [section, filter, session.token, inspector]);
+  }, [section, query, session.token, inspector, district]);
 
   useFocusEffect(useCallback(() => {
     const signal = { active: true };
@@ -67,7 +73,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
     if (!page?.before) return;
     setBusy(true);
     try {
-      const next = await api<Page>(`/reports?before=${page.before}${filter ? `&status=${filter}` : ''}`, session.token);
+      const next = await api<Page>(`${query}${query.includes('?') ? '&' : '?'}before=${page.before}`, session.token);
       setPage({ items: [...page.items, ...next.items], before: next.before });
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
@@ -98,10 +104,18 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       {section === 'list' && <>
         <Text style={ui.title}>{inspector ? 'Очередь заявок' : 'Мои заявки'}</Text>
         {!inspector && <Button label="＋ Новая заявка" onPress={onNew} />}
-        <View style={ui.row}>
-          <Button label="Все" secondary={Boolean(filter)} disabled={busy} onPress={() => { if (filter) { setPage(undefined); setFilter(''); } }} />
-          {Object.entries(statuses).map(([key, label]) => <Button key={key} label={label} secondary={filter !== key}
-            disabled={busy} onPress={() => { if (filter !== key) { setPage(undefined); setFilter(key as Status); } }} />)}
+        {inspector && <View style={ui.row}>
+          {([['', 'Вся очередь'], ['mine', 'Назначены мне'], ['overdue', 'Просрочены']] as const).map(([value, label]) =>
+            <Choice key={value} label={label} selected={scope === value} disabled={busy}
+              onPress={() => { if (scope !== value) { setPage(undefined); setScope(value); } }} />)}
+        </View>}
+        <View style={ui.card}>
+          <Text style={ui.eyebrow}>Статус</Text>
+          <View style={ui.row}>
+            <Choice label="Все" selected={!filter} disabled={busy} onPress={() => { if (filter) { setPage(undefined); setFilter(''); } }} />
+            {Object.entries(statuses).map(([key, label]) => <Choice key={key} label={label} selected={filter === key}
+              disabled={busy} onPress={() => { if (filter !== key) { setPage(undefined); setFilter(key as Status); } }} />)}
+          </View>
         </View>
         {page?.items.map(report => <ReportCard key={report.id} report={report} onOpen={() => onReport(report.id)} />)}
         {!busy && page?.items.length === 0 && <Text style={ui.muted}>{filter || inspector ? 'Заявок пока нет.' : 'Здесь будут ваши заявки.'}</Text>}
@@ -126,8 +140,16 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
           <Text style={ui.muted}>{inspector ? 'Инспектор' : 'Житель'}</Text></View>
         {stats && <View style={ui.card}>
           <Text style={ui.heading}>Сводка по заявкам</Text>
-          {Object.entries(statuses).map(([key, label]) => <Text key={key} style={ui.body}>{label} · {stats.counts[key as Status] ?? 0}</Text>)}
-          <Text style={ui.muted}>Просрочено · {stats.overdue}</Text>
+          <View style={ui.row}>
+            {[{ id: '', name: 'Весь город' }, ...stats.districts, { id: 'unassigned', name: 'Без района' }].map(area =>
+              <Choice key={area.id} label={area.name} selected={district === area.id} disabled={busy} onPress={() => setDistrict(area.id)} />)}
+          </View>
+          <Text style={ui.body}>Всего: {Object.values(stats.counts).reduce((total, count) => total + count, 0)}</Text>
+          {Object.entries(statuses).map(([key, label]) => <View key={key} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={[ui.muted, { flex: 1 }]}>{label}</Text>
+            <Text style={ui.body}>{stats.counts[key as Status] ?? 0}</Text>
+          </View>)}
+          <Text style={stats.overdue ? ui.error : ui.muted}>Просрочено: {stats.overdue}</Text>
         </View>}
         <Button label="Справка" onPress={onHelp} />
         <PrivacyLink />
@@ -182,6 +204,8 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         <Text style={ui.muted}>Площадь · {report.area} м². Степень повреждения · {report.severity} из 3.</Text>
         <Text style={ui.body}>Приоритет · {report.priority} баллов</Text>
         <Text style={ui.muted}>Вес категории + удвоенная степень повреждения.</Text>
+        {inspector && <Button label="Поделиться ведомостью" secondary
+          onPress={() => void shareInspection(report).catch(failure => setError(message(failure)))} />}
       </View>}
       {report.task && <View style={ui.card}>
         <Text style={ui.heading}>Срок работ</Text>
@@ -197,6 +221,8 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
       {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
+        <Assignment key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {inspector && report.status === 'PENDING' && <View style={ui.card}>
         <Text style={ui.heading}>Заявки рядом</Text>
         <Button label="Проверить дубликаты" secondary onPress={() => void api<(Report & { distance: number })[]>(`/reports/${id}/nearby`, session.token)

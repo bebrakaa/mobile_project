@@ -10,6 +10,7 @@ trap 'kill "$api_pid" 2>/dev/null || true; adb logcat -d -t 500 >acceptance-outp
 curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4000/health
 
 adb install -r app/android/app/build/outputs/apk/release/app-release.apk
+adb reverse tcp:4000 tcp:4000
 adb shell wm size 1080x2160
 adb shell wm density 360
 adb shell settings put system system_locales en-US

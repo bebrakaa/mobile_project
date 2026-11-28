@@ -5,13 +5,13 @@ import helmet from 'helmet';
 import jwt from 'jsonwebtoken';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
+import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reassignReport, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
 import { loginInput, registerInput, reportInput, status, transitionInput } from './validation.ts';
 import { deadlineState } from './workflow.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
-const listInput = z.object({ before: idInput.optional(), status: status.optional() });
+const listInput = z.object({ before: idInput.optional(), status: status.optional(), scope: z.enum(['mine', 'overdue']).optional() });
 const missingUserHash = bcrypt.hashSync('background-password-check', 12);
 
 export function createApi(db: PrismaClient, secret: string) {
@@ -89,8 +89,14 @@ export function createApi(db: PrismaClient, secret: string) {
   });
   api.get('/reports', async (req, res) => {
     const query = listInput.parse(req.query);
+    const user: Viewer = res.locals.user;
+    if (query.scope === 'mine') inspector(user);
     const rows = await db.defect.findMany({
-      where: { ...visibleTo(res.locals.user), status: query.status, id: query.before && { lt: query.before } },
+      where: {
+        ...visibleTo(user), status: query.status, id: query.before && { lt: query.before },
+        inspectorId: query.scope === 'mine' ? user.id : undefined,
+        task: query.scope === 'overdue' ? { is: { completedAt: null, deadline: { lt: new Date() } } } : undefined,
+      },
       take: 31, orderBy: { id: 'desc' }, select: summary,
     });
     const items = rows.slice(0, 30).map(row => ({ ...row, deadlineState: deadlineState(row.task) }));
@@ -104,13 +110,30 @@ export function createApi(db: PrismaClient, secret: string) {
     });
     res.json(rows);
   });
-  api.get('/stats', async (_req, res) => {
+  api.get('/stats', async (req, res) => {
     inspector(res.locals.user);
-    const [rows, overdue] = await Promise.all([
-      db.defect.groupBy({ by: ['status'], _count: { _all: true } }),
-      db.task.count({ where: { completedAt: null, deadline: { lt: new Date() } } }),
+    const { district } = z.object({ district: z.string().min(1).max(60).optional() }).parse(req.query);
+    const area = district ? { districtId: district === 'unassigned' ? null : district } : {};
+    const [rows, overdue, districts] = await Promise.all([
+      db.defect.groupBy({ by: ['status'], where: area, _count: { _all: true } }),
+      db.task.count({ where: { defect: area, completedAt: null, deadline: { lt: new Date() } } }),
+      db.district.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     ]);
-    res.json({ counts: Object.fromEntries(rows.map(row => [row.status, row._count._all])), overdue });
+    res.json({ counts: Object.fromEntries(rows.map(row => [row.status, row._count._all])), overdue, districts });
+  });
+  api.get('/inspectors', async (_req, res) => {
+    const user = inspector(res.locals.user);
+    res.json(await db.user.findMany({
+      where: { role: 'INSPECTOR', id: { not: user.id } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true },
+    }));
+  });
+  api.patch('/reports/:id/inspector', express.json({ limit: '8kb' }), async (req, res) => {
+    const user = inspector(res.locals.user);
+    const id = idInput.parse(req.params.id);
+    const { inspectorId, version } = z.object({ inspectorId: z.uuid(), version: idInput }).parse(req.body);
+    await reassignReport(db, id, user.id, inspectorId, version);
+    res.json(await reportDetails(db, id, user));
   });
   api.get('/updates', async (req, res) => {
     const user: Viewer = res.locals.user;
@@ -121,7 +144,7 @@ export function createApi(db: PrismaClient, secret: string) {
       db.statusHistory.findMany({
         where: { ...owner, id: before && { lt: before } }, take: 31, orderBy: { id: 'desc' },
         select: {
-          id: true, status: true, createdAt: true, readAt: true,
+          id: true, status: true, createdAt: true, readAt: true, note: true,
           defect: { select: { id: true, address: true } },
         },
       }),
@@ -148,6 +171,15 @@ export function createApi(db: PrismaClient, secret: string) {
   });
   api.get('/reports/:id', async (req, res) => {
     res.json(await reportDetails(db, idInput.parse(req.params.id), res.locals.user));
+  });
+  api.get('/reports/request/:key', async (req, res) => {
+    const user: Viewer = res.locals.user;
+    const requestKey = z.uuid().parse(req.params.key);
+    const row = await db.defect.findUnique({
+      where: { authorId_requestKey: { authorId: user.id, requestKey } }, select: { id: true },
+    });
+    if (!row) throw new HttpError(404, 'Заявка ещё не сохранена.');
+    res.json({ id: row.id });
   });
   api.get('/reports/:id/nearby', async (req, res) => {
     inspector(res.locals.user);

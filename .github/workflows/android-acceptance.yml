@@ -22,7 +22,7 @@ jobs:
       INSPECTOR_EMAIL: inspector@example.test
       INSPECTOR_PASSWORD: RoadTestInspector2026
       EXPO_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_API_URL: http://10.0.2.2:4000
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:4000
       ROAD_MONITOR_LOCAL_BUILD: '1'
     services:
       postgres:
@@ -59,7 +59,7 @@ jobs:
           npm ci
           npx expo prebuild --platform android --no-install
           cd android
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --console=plain
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --console=plain
       - name: Prepare isolated API
         working-directory: server
         run: |
@@ -67,6 +67,7 @@ jobs:
           npm run generate
           npm run migrate
           npm run seed
+          INSPECTOR_EMAIL=inspector2@example.test INSPECTOR_NAME='Инспектор 2' npm run seed
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -88,4 +89,10 @@ jobs:
           name: road-monitor-android-evidence
           path: acceptance-output/
           if-no-files-found: ignore
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: road-monitor-local-android
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
           retention-days: 30

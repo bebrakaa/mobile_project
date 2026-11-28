@@ -27,7 +27,7 @@ export type ReportDetail = Report & {
 };
 export type Page = { items: Report[]; before: number | null };
 export type Rating = { score: number; comment: string | null; createdAt: string };
-export type ReportUpdate = { id: number; status: Status; createdAt: string; readAt: string | null; defect: { id: number; address: string } };
+export type ReportUpdate = { id: number; status: Status; createdAt: string; readAt: string | null; note: string | null; defect: { id: number; address: string } };
 export type UpdatesPage = { items: ReportUpdate[]; unread: number; before: number | null };
 
 const expiredSessions = new Set<(token: string) => void>();

@@ -65,6 +65,28 @@ export async function rateReport(db: PrismaClient, id: number, residentId: strin
   }
 }
 
+export async function reassignReport(db: PrismaClient, id: number, ownerId: string, inspectorId: string, version: number) {
+  if (ownerId === inspectorId) throw new HttpError(400, 'Выберите другого инспектора.');
+  await db.$transaction(async tx => {
+    const report = await tx.defect.findUnique({ where: { id }, select: { status: true, inspectorId: true, version: true } });
+    if (!report) throw new HttpError(404, 'Заявка не найдена.');
+    if (report.version !== version) throw new HttpError(409, 'Откройте актуальную карточку.');
+    if (report.inspectorId !== ownerId) throw new HttpError(403, 'Передать заявку может её текущий инспектор.');
+    if (report.status === 'COMPLETED' || report.status === 'REJECTED') {
+      throw new HttpError(422, 'Передать можно только открытую заявку.');
+    }
+    const recipient = await tx.user.findFirst({ where: { id: inspectorId, role: 'INSPECTOR' }, select: { name: true } });
+    if (!recipient) throw new HttpError(400, 'Инспектор не найден.');
+    const updated = await tx.defect.updateMany({
+      where: { id, version, inspectorId: ownerId }, data: { inspectorId, version: { increment: 1 } },
+    });
+    if (!updated.count) throw new HttpError(409, 'Откройте актуальную карточку.');
+    await tx.statusHistory.create({
+      data: { defectId: id, actorId: ownerId, status: report.status, note: `Назначен инспектор: ${recipient.name}` },
+    });
+  });
+}
+
 export async function createReport(db: PrismaClient, authorId: string, input: z.output<typeof reportInput>) {
   const { requestKey, photo, ...fields } = input;
   const requestHash = createHash('sha256').update(JSON.stringify(fields)).update(photo.data).digest('hex');

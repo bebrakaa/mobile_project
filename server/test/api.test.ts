@@ -14,15 +14,20 @@ test('REST: заявки, гонки, доступ и целостность и�
   t.after(() => db.$disconnect());
   const testId = randomUUID();
   const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2 } });
-  const emails = ['resident', 'other', 'inspector'].map(name => `${name}-${testId}@example.test`);
+  const district = await db.district.create({ data: { id: testId, name: 'Тестовый район' } });
+  const emails = ['resident', 'other', 'inspector', 'recipient'].map(name => `${name}-${testId}@example.test`);
   t.after(async () => {
     await db.defect.deleteMany({ where: { typeId: type.id } });
     await db.user.deleteMany({ where: { email: { in: emails } } });
     await db.defectType.delete({ where: { id: type.id } });
+    await db.district.delete({ where: { id: district.id } });
   });
   const password = 'road-Action-2026';
   await db.user.create({
     data: { email: emails[2], name: 'Инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
+  });
+  const nextInspector = await db.user.create({
+    data: { email: emails[3], name: 'Второй инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
   });
   const server = createApi(db, randomUUID()).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -54,7 +59,7 @@ test('REST: заявки, гонки, доступ и целостность и�
   const inspector = (await login.json()).token as string;
   const photo = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA2sAAAAASUVORK5CYII=';
   const input = {
-    requestKey: randomUUID(), typeId: type.id, address: 'ул. Горького, 59',
+    requestKey: randomUUID(), typeId: type.id, districtId: district.id, address: 'ул. Горького, 59',
     latitude: 56.12, longitude: 40.4, description: 'Выбоина возле остановки', photo,
   };
   const attempts = await Promise.all(Array.from({ length: 2 }, () => request('/reports', 'POST', resident, input)));
@@ -100,4 +105,27 @@ test('REST: заявки, гонки, доступ и целостность и�
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 3);
+  const keyPath = `/reports/request/${input.requestKey}`;
+  assert.deepEqual(await (await request(keyPath, 'GET', resident)).json(), { id: report.id });
+  assert.equal((await request(keyPath, 'GET', other)).status, 404);
+
+  const newReport = await (await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID() })).json();
+  const handoff = `/reports/${newReport.id}`;
+  assert.equal((await request(`${handoff}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  const assignment = { inspectorId: nextInspector.id, version: 2 };
+  assert.equal((await request(`${handoff}/inspector`, 'PATCH', resident, assignment)).status, 403);
+  assert.equal((await request(`${handoff}/inspector`, 'PATCH', inspector, { ...assignment, version: 1 })).status, 409);
+  const transferred = await request(`${handoff}/inspector`, 'PATCH', inspector, assignment);
+  assert.equal(transferred.status, 200);
+  assert.equal((await transferred.json()).inspector.id, nextInspector.id);
+  assert.equal((await request(`${handoff}/inspector`, 'PATCH', inspector, { ...assignment, version: 3 })).status, 403);
+  const nextSession = await (await request('/auth/login', 'POST', undefined, { email: emails[3], password })).json();
+  const assigned = await (await request('/reports?scope=mine', 'GET', nextSession.token)).json();
+  assert.deepEqual(assigned.items.map((item: { id: number }) => item.id), [newReport.id]);
+  assert.equal((await request('/reports?scope=mine', 'GET', resident)).status, 403);
+  const stats = `/stats?district=${district.id}`;
+  assert.equal((await request(stats, 'GET', resident)).status, 403);
+  const dashboard = await (await request(stats, 'GET', inspector)).json();
+  assert.deepEqual(dashboard.counts, { ACCEPTED: 1, COMPLETED: 1 });
+  assert.equal(dashboard.overdue, 0);
 });
