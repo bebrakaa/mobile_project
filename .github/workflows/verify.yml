@@ -1,0 +1,86 @@
+name: Verify Road Monitor
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'server/**', '.github/workflows/verify.yml']
+  pull_request:
+    paths: ['app/**', 'server/**', '.github/workflows/verify.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: road_test
+          POSTGRES_PASSWORD: road_test
+          POSTGRES_DB: road_monitor_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U road_test -d road_monitor_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run generate
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run migrate
+        env:
+          DATABASE_URL: postgresql://road_test:road_test@localhost:5432/road_monitor_test
+      - run: npm run test:integration
+        env:
+          TEST_DATABASE_URL: postgresql://road_test:road_test@localhost:5432/road_monitor_test
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx expo export --platform android
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew :app:assembleDebug --console=plain
+        working-directory: app/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: road-monitor-debug
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
