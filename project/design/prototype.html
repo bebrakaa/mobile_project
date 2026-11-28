@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дорожный монитор · Макеты Android</title>
+<style>
+  :root { color-scheme: light; --paper:#f7f5f0; --ink:#25241f; --muted:#645f55; --line:#e0dbd0; --accent:#a34311; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#eae7df; color:var(--ink); font:16px/1.4 system-ui,sans-serif; }
+  main { max-width:1220px; padding:42px 22px; margin:auto; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:32px; margin-bottom:24px; }
+  .board { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 340px),1fr)); gap:20px; }
+  .phone { display:flex; flex-direction:column; min-height:690px; background:var(--paper); border:1px solid #d4cbbb; border-radius:26px; overflow:hidden; }
+  header { padding:22px 20px 18px; border-bottom:1px solid var(--line); }
+  header p { color:var(--accent); font-size:13px; font-weight:700; }
+  h2 { font-size:26px; margin-top:4px; line-height:1.15; }
+  h3 { font-size:17px; }
+  .stack { display:grid; gap:12px; padding:18px 20px; flex:1; align-content:start; }
+  .card,.field { background:#fff; border:1px solid var(--line); border-radius:12px; padding:13px; }
+  .card p,.small { color:var(--muted); font-size:14px; }
+  .row,.tabs { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .status { display:inline-block; margin-top:9px; background:#f8e9d6; color:#75400e; border-radius:5px; padding:4px 8px; font-size:13px; font-weight:650; }
+  .green { color:#285a47; background:#e6f1e9; }
+  .primary { color:white; background:var(--accent); border:1px solid var(--accent); border-radius:10px; padding:13px; text-align:center; font-weight:700; min-height:48px; }
+  .secondary { color:var(--accent); background:#fff; border-color:var(--line); }
+  .tabs { border-top:1px solid var(--line); padding:14px 20px; min-height:54px; color:var(--muted); font-size:14px; }
+  .tabs strong { color:var(--accent); }
+  .field { min-height:48px; }
+  .field p { margin-top:4px; }
+  .map { min-height:116px; display:grid; place-items:center; border-radius:10px; border:1px solid var(--line);
+    background:linear-gradient(28deg,transparent 44%,#fff 44% 51%,transparent 51%),linear-gradient(114deg,#e3ecde 25%,#fff 25% 30%,#ece9de 30% 73%,#fff 73% 78%,#e5ebdc 78%); }
+  .pin { color:white; background:var(--accent); border:2px solid white; border-radius:50%; width:24px; height:24px; display:grid; place-items:center; }
+  .history { border-left:2px solid var(--line); margin-left:6px; padding-left:12px; }
+</style>
+<main>
+  <h1>Дорожный монитор</h1>
+  <div class="board">
+    <section class="phone" aria-label="Мои заявки">
+      <header><p>Дорожный монитор</p><h2>Мои заявки</h2></header>
+      <div class="stack">
+        <div class="primary">＋ Новая заявка</div>
+        <p class="small">Последние обращения</p>
+        <article class="card"><div class="row"><h3>Выбоина на дороге</h3><span class="small">№ 26</span></div><p>ул. Горького, 59 · 26 ноября</p><span class="status">На модерации</span></article>
+        <article class="card"><div class="row"><h3>Дорожная разметка</h3><span class="small">№ 19</span></div><p>просп. Ленина, 23 · 20 ноября</p><span class="status green">Выполнена</span></article>
+      </div>
+      <footer class="tabs"><strong>Заявки</strong><span>Карта</span><span>Профиль</span></footer>
+    </section>
+    <section class="phone" aria-label="Новая заявка">
+      <header><p>‹ Мои заявки</p><h2>Новая заявка</h2></header>
+      <div class="stack">
+        <div class="field"><strong>Тип дефекта</strong><p class="small">Дорожное покрытие</p></div>
+        <div class="field"><strong>Описание</strong><p class="small">Выбоина у остановки в правой полосе.</p></div>
+        <div class="map" aria-label="Отметка на схеме карты"><span class="pin">•</span></div>
+        <div class="row"><span class="small">ул. Горького, 59</span><strong>Уточнить</strong></div>
+        <div class="primary secondary">Добавить фото</div>
+        <div class="primary">Отправить заявку</div>
+      </div>
+    </section>
+    <section class="phone" aria-label="Карточка инспектора">
+      <header><p>‹ Очередь · Заявка № 26</p><h2>Выбоина на дороге</h2></header>
+      <div class="stack">
+        <article class="card"><h3>ул. Горького, 59</h3><p>Выбоина у остановки в правой полосе.</p><span class="status">Принята</span></article>
+        <article class="card"><h3>Результат осмотра</h3><p>Дорожное покрытие · 0,8 м²</p><p>Сильное повреждение · 3 балла</p><span class="status">Высокий приоритет</span></article>
+        <details class="card"><summary>История заявки</summary><div class="history"><p>26 ноября · Принята инспектором</p><p>26 ноября · Поступила на модерацию</p></div></details>
+        <div class="primary">Назначить работы</div>
+      </div>
+      <footer class="tabs"><strong>Очередь</strong><span>Карта</span><span>Профиль</span></footer>
+    </section>
+  </div>
+</main>
+</html>
