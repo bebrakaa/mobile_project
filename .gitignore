@@ -13,3 +13,4 @@ app/android/
 app/ios/
 server/uploads/
 .local/
+acceptance-output/
