@@ -62,6 +62,7 @@ test('REST: заявки, гонки, доступ и целостность и�
   const [report, repeated] = await Promise.all(attempts.map(response => response.json()));
   assert.equal(report.id, repeated.id);
   const path = `/reports/${report.id}`;
+  assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 5 })).status, 422);
   assert.equal((await request(path, 'GET', other)).status, 404);
   assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', other)).status, 404);
   assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', resident)).status, 200);
@@ -83,4 +84,20 @@ test('REST: заявки, гонки, доступ и целостность и�
   assert.equal(result.photos.length, 2);
   assert.equal(result.task.instruction, undefined);
   assert.equal(result.deadlineState, 'DONE');
+  const feedback = { score: 4, comment: 'Покрытие восстановили' };
+  assert.equal((await request(`${path}/rating`, 'POST', other, feedback)).status, 404);
+  assert.equal((await request(`${path}/rating`, 'POST', inspector, feedback)).status, 403);
+  assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 6 })).status, 400);
+  const ratings = await Promise.all(Array.from({ length: 2 }, () => request(`${path}/rating`, 'POST', resident, feedback)));
+  assert.deepEqual(ratings.map(response => response.status), [200, 200]);
+  assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 1 })).status, 409);
+  assert.equal((await (await request(path, 'GET', inspector)).json()).rating.score, 4);
+  const updates = await (await request('/updates', 'GET', resident)).json();
+  assert.equal(updates.unread, 4);
+  assert.deepEqual(updates.items.map((entry: { status: string }) => entry.status), ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'ACCEPTED']);
+  const read = `/updates/${updates.items[0].id}/read`;
+  assert.equal((await request(read, 'PATCH', other)).status, 404);
+  assert.equal((await request(read, 'PATCH', resident)).status, 204);
+  assert.equal((await request(read, 'PATCH', resident)).status, 204);
+  assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 3);
 });

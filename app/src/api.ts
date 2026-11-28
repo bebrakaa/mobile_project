@@ -23,8 +23,12 @@ export type ReportDetail = Report & {
   inspector: { id: string; name: string } | null;
   photos: { id: string; kind: 'BEFORE' | 'AFTER' }[];
   history: { status: Status; note: string | null; createdAt: string }[];
+  rating: Rating | null;
 };
 export type Page = { items: Report[]; before: number | null };
+export type Rating = { score: number; comment: string | null; createdAt: string };
+export type ReportUpdate = { id: number; status: Status; createdAt: string; readAt: string | null; defect: { id: number; address: string } };
+export type UpdatesPage = { items: ReportUpdate[]; unread: number; before: number | null };
 
 const expiredSessions = new Set<(token: string) => void>();
 export function onExpiredSession(handler: (token: string) => void) {
@@ -52,6 +56,7 @@ export async function api<T>(path: string, token?: string, method = 'GET', body?
       },
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (response.status === 204) return undefined as T;
     const payload = await response.json();
     if (!response.ok) {
       if (response.status === 401 && token) for (const handler of expiredSessions) handler(token);

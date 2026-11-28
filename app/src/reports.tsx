@@ -2,7 +2,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, ApiError, baseUrl, localDate, message, statuses, type Catalog, type MapReport, type Page, type Report, type ReportDetail, type Session, type Status } from './api';
+import { api, ApiError, baseUrl, localDate, message, statuses, type Catalog, type MapReport, type Page, type Report, type ReportDetail, type ReportUpdate, type Session, type Status, type UpdatesPage } from './api';
+import { ReportRating, UpdateCard } from './feedback';
 import { ReportMap } from './map';
 import { selectPhoto } from './photo';
 import { Badge, Button, color, Field, Loading, PageView, PrivacyLink, ui } from './ui';
@@ -21,7 +22,7 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
   </Pressable>;
 }
 
-type Section = 'list' | 'map' | 'profile';
+type Section = 'list' | 'map' | 'updates' | 'profile';
 export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
   session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>;
 }) {
@@ -29,6 +30,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
   const [filter, setFilter] = useState<Status | ''>('');
   const [page, setPage] = useState<Page>();
   const [points, setPoints] = useState<MapReport[]>();
+  const [updates, setUpdates] = useState<UpdatesPage>();
   const [stats, setStats] = useState<{ counts: Partial<Record<Status, number>>; overdue: number }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,6 +46,9 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       } else if (section === 'map') {
         const data = await api<MapReport[]>('/map', session.token);
         if (signal.active) setPoints(data);
+      } else if (section === 'updates') {
+        const data = await api<UpdatesPage>('/updates', session.token);
+        if (signal.active) setUpdates(data);
       } else if (inspector) {
         const data = await api<{ counts: Partial<Record<Status, number>>; overdue: number }>('/stats', session.token);
         if (signal.active) setStats(data);
@@ -68,7 +73,26 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
     finally { setBusy(false); }
   }
 
-  const tabs: [Section, string][] = [['list', inspector ? 'Очередь' : 'Заявки'], ['map', 'Карта'], ['profile', 'Профиль']];
+  async function openUpdate(entry: ReportUpdate) {
+    try {
+      if (!entry.readAt) await api<void>(`/updates/${entry.id}/read`, session.token, 'PATCH');
+      onReport(entry.defect.id);
+    } catch (failure) { setError(message(failure)); }
+  }
+
+  async function moreUpdates() {
+    if (!updates?.before) return;
+    setBusy(true);
+    try {
+      const next = await api<UpdatesPage>(`/updates?before=${updates.before}`, session.token);
+      setUpdates({ ...next, items: [...updates.items, ...next.items] });
+    } catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
+
+  const tabs: [Section, string][] = [['list', inspector ? 'Очередь' : 'Заявки'], ['map', 'Карта']];
+  if (!inspector) tabs.push(['updates', 'Обновления']);
+  tabs.push(['profile', 'Профиль']);
   return <View style={ui.page}>
     <PageView>
       {section === 'list' && <>
@@ -88,6 +112,13 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
         <Text style={ui.muted}>{inspector ? 'Последние 200 заявок. Нажмите на отметку для просмотра карточки.' : 'Ваши заявки. Нажмите на отметку для просмотра карточки.'}</Text>
         {points && <ReportMap reports={points} onOpen={onReport} />}
         {points?.length === 0 && <Text style={ui.muted}>На карте пока нет заявок.</Text>}
+      </>}
+      {section === 'updates' && <>
+        <Text style={ui.title}>Обновления</Text>
+        <Text style={ui.muted}>{updates?.unread ? `Непрочитанных: ${updates.unread}` : 'Изменения статусов ваших заявок'}</Text>
+        {updates?.items.map(entry => <UpdateCard key={entry.id} entry={entry} onOpen={() => void openUpdate(entry)} />)}
+        {updates?.items.length === 0 && <Text style={ui.muted}>Обновлений пока нет.</Text>}
+        {updates?.before ? <Button label="Загрузить ещё" secondary disabled={busy} onPress={() => void moreUpdates()} /> : null}
       </>}
       {section === 'profile' && <>
         <Text style={ui.title}>Профиль</Text>
@@ -173,6 +204,8 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         {nearby?.map(item => <Button key={item.id} secondary label={`№ ${item.id} · ${item.address} · ${item.distance} м`} onPress={() => onReport(item.id)} />)}
         {nearby?.length === 0 && <Text style={ui.muted}>Похожих активных заявок в радиусе 75 м нет.</Text>}
       </View>}
+      {report.status === 'COMPLETED' && <ReportRating reportId={id} token={session.token} rating={report.rating}
+        canRate={!inspector} onSaved={rating => setReport(old => old && { ...old, rating })} />}
       <Text style={ui.heading}>История заявки</Text>
       {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`} style={ui.card}>
         <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>

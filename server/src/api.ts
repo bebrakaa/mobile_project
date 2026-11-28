@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import jwt from 'jsonwebtoken';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { changeStatus, createReport, HttpError, nearbyReports, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
+import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
 import { loginInput, registerInput, reportInput, status, transitionInput } from './validation.ts';
 import { deadlineState } from './workflow.ts';
 
@@ -111,6 +111,40 @@ export function createApi(db: PrismaClient, secret: string) {
       db.task.count({ where: { completedAt: null, deadline: { lt: new Date() } } }),
     ]);
     res.json({ counts: Object.fromEntries(rows.map(row => [row.status, row._count._all])), overdue });
+  });
+  api.get('/updates', async (req, res) => {
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'RESIDENT') throw new HttpError(403, 'Раздел доступен заявителю.');
+    const { before } = z.object({ before: idInput.optional() }).parse(req.query);
+    const owner = { defect: { authorId: user.id }, actorId: { not: user.id } };
+    const [rows, unread] = await Promise.all([
+      db.statusHistory.findMany({
+        where: { ...owner, id: before && { lt: before } }, take: 31, orderBy: { id: 'desc' },
+        select: {
+          id: true, status: true, createdAt: true, readAt: true,
+          defect: { select: { id: true, address: true } },
+        },
+      }),
+      db.statusHistory.count({ where: { ...owner, readAt: null } }),
+    ]);
+    const items = rows.slice(0, 30);
+    res.json({ items, unread, before: rows.length > 30 ? items.at(-1)?.id : null });
+  });
+  api.patch('/updates/:id/read', async (req, res) => {
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'RESIDENT') throw new HttpError(403, 'Раздел доступен заявителю.');
+    const where = { id: idInput.parse(req.params.id), defect: { authorId: user.id }, actorId: { not: user.id } };
+    const { count } = await db.statusHistory.updateMany({ where: { ...where, readAt: null }, data: { readAt: new Date() } });
+    if (!count && !await db.statusHistory.findFirst({ where, select: { id: true } })) {
+      throw new HttpError(404, 'Обновление не найдено.');
+    }
+    res.sendStatus(204);
+  });
+  api.post('/reports/:id/rating', express.json({ limit: '8kb' }), async (req, res) => {
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'RESIDENT') throw new HttpError(403, 'Оценить работу может автор заявки.');
+    const rating = z.object({ score: z.number().int().min(1).max(5), comment: z.string().trim().min(1).max(500).optional() }).parse(req.body);
+    res.json(await rateReport(db, idInput.parse(req.params.id), user.id, rating));
   });
   api.get('/reports/:id', async (req, res) => {
     res.json(await reportDetails(db, idInput.parse(req.params.id), res.locals.user));

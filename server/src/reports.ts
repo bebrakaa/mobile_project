@@ -24,6 +24,7 @@ const detail = {
   description: true, severity: true, area: true, inspectionNote: true,
   inspector: { select: { id: true, name: true } },
   district: { select: { name: true } },
+  rating: { select: { score: true, comment: true, createdAt: true } },
   task: { select: { deadline: true, completedAt: true, instruction: true } },
   photos: { select: { id: true, kind: true }, orderBy: { createdAt: 'desc' } },
   history: { select: { status: true, note: true, createdAt: true }, orderBy: { id: 'desc' } },
@@ -44,6 +45,24 @@ export async function reportDetails(db: PrismaClient, id: number, viewer: Viewer
     task: row.task && (viewer.role === 'INSPECTOR' ? { ...taskDates, instruction } : taskDates),
     deadlineState: deadlineState(row.task),
   };
+}
+
+export async function rateReport(db: PrismaClient, id: number, residentId: string, rating: { score: number; comment?: string }) {
+  const row = await db.defect.findFirst({
+    where: { id, authorId: residentId }, select: { status: true },
+  });
+  if (!row) throw new HttpError(404, 'Заявка не найдена.');
+  if (row.status !== 'COMPLETED') throw new HttpError(422, 'Оценить можно только выполненную заявку.');
+  try {
+    return await db.reportRating.create({ data: { defectId: id, ...rating } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const saved = await db.reportRating.findUniqueOrThrow({ where: { defectId: id } });
+      if (saved.score === rating.score && saved.comment === (rating.comment ?? null)) return saved;
+      throw new HttpError(409, 'Оценка уже сохранена.');
+    }
+    throw error;
+  }
 }
 
 export async function createReport(db: PrismaClient, authorId: string, input: z.output<typeof reportInput>) {

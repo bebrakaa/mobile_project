@@ -78,6 +78,7 @@ model Defect {
   photos         DefectPhoto[]
   history        StatusHistory[]
   task           Task?
+  rating         ReportRating?
 
   @@unique([authorId, requestKey])
   @@index([status, id])
@@ -100,12 +101,21 @@ model StatusHistory {
   status    Status
   note      String?
   createdAt DateTime @default(now())
+  readAt    DateTime?
   defectId  Int
   defect    Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
   actorId   String
   actor     User     @relation(fields: [actorId], references: [id])
 
   @@index([defectId, id])
+}
+
+model ReportRating {
+  defectId  Int      @id
+  defect    Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  score     Int
+  comment   String?
+  createdAt DateTime @default(now())
 }
 
 model Task {
