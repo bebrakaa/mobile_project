@@ -89,6 +89,15 @@ def back():
 
 def open_app():
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    try:
+        find("Создать аккаунт", timeout=45)
+    except AssertionError:
+        nodes = ui()
+        if not any(matches(node, r"(?i)pixel launcher", True, False) for node in nodes):
+            raise
+        tap("Close app")
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        find("Создать аккаунт", timeout=45)
 
 
 def fixture_photo():
