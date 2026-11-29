@@ -5,6 +5,7 @@ import { api, baseUrl, localDate, message, statuses, type NearbyReport, type Rep
 import { ReportRating } from './feedback';
 import { Assignment, shareInspection } from './assignment';
 import { InspectorActions } from './inspector-actions';
+import { ContractorActions, WorkOrderEditor, WorkOrderHistory } from './work-order';
 import { Badge, Button, Loading, PageView, ui } from './ui';
 
 const deadlineLabels = { ON_TIME: 'По графику', DUE_SOON: 'До срока меньше суток', OVERDUE: 'Просрочена', DONE: 'В срок', LATE: 'Выполнена с опозданием' };
@@ -16,6 +17,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   const [activePhoto, setActivePhoto] = useState<string>();
   const [loading, setLoading] = useState(true);
   const inspector = session.user.role === 'INSPECTOR';
+  const contractor = session.user.role === 'CONTRACTOR';
 
   async function load() {
     setLoading(true);
@@ -26,6 +28,8 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   }
   useEffect(() => { void load(); }, [id, session.token]);
   const mayEdit = report && inspector && (!report.inspector || report.inspector.id === session.user.id);
+  const revisions = report?.task?.revisions ?? [];
+  const editOrder = mayEdit && (report.status === 'ACCEPTED' || (revisions.length > 0 && ['ASSIGNED', 'IN_PROGRESS'].includes(report.status)));
 
   return <PageView>
     {report && <>
@@ -50,6 +54,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         <Text style={ui.heading}>Срок работ</Text>
         <Text style={ui.body}>{localDate(report.task.deadline)}</Text>
         {report.task.instruction && <Text style={ui.body}>{report.task.instruction}</Text>}
+        {report.task.contractor && <Text style={ui.muted}>Подрядчик · {report.task.contractor.name}</Text>}
         {report.deadlineState && <Text style={ui.muted}>{deadlineLabels[report.deadlineState]}</Text>}
       </View>}
       {report.photos.length > 0 && <View style={ui.card}>
@@ -59,7 +64,10 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
+      {revisions.length > 0 && <WorkOrderHistory revisions={revisions} />}
+      {editOrder && <WorkOrderEditor key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {contractor && <ContractorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
         <Assignment key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {inspector && report.status === 'PENDING' && <View style={ui.card}>
@@ -70,7 +78,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         {nearby?.length === 0 && <Text style={ui.muted}>Похожих активных заявок в радиусе 75 м нет.</Text>}
       </View>}
       {report.status === 'COMPLETED' && <ReportRating reportId={id} token={session.token} rating={report.rating}
-        canRate={!inspector} onSaved={rating => setReport(old => old && { ...old, rating })} />}
+        canRate={session.user.role === 'RESIDENT'} onSaved={rating => setReport(old => old && { ...old, rating })} />}
       <Text style={ui.heading}>История заявки</Text>
       {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`} style={ui.card}>
         <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>

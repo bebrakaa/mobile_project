@@ -29,16 +29,29 @@ export const reportInput = z.object({
   photo,
 });
 
-export const status = z.enum(['PENDING', 'ACCEPTED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
+export const status = z.enum(['PENDING', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
 export const transitionInput = z.object({
   status,
   version: z.number().int().positive(),
   confirmed: z.boolean().optional(),
   note: z.string().trim().min(3).max(1500).optional(),
-  severity: z.number().int().min(1).max(3).optional(),
-  area: z.number().positive().max(100_000).optional(),
-  typeId: z.string().min(1).max(60).optional(),
-  instruction: z.string().trim().min(3).max(1000).optional(),
-  deadline: z.iso.datetime().transform(value => new Date(value)).optional(),
   photo: photo.optional(),
+});
+
+export const workOrderInput = z.object({
+  version: z.number().int().positive(),
+  contractorId: z.uuid(),
+  instruction: z.string().trim().min(3).max(1000),
+  area: z.number().positive().max(100_000),
+  deadline: z.iso.datetime().transform(value => new Date(value)),
+  note: z.string().trim().min(3).max(1500),
+  severity: z.number().int().min(1).max(3).optional(),
+  typeId: z.string().min(1).max(60).optional(),
+});
+
+export const workResultInput = z.object({
+  version: z.number().int().positive(),
+  area: z.number().positive().max(100_000),
+  note: z.string().trim().min(3).max(1500),
+  photo,
 });

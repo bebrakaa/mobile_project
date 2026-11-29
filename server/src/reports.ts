@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient, type Role, type Status } from '@prisma/client';
 import type { z } from 'zod';
 import type { reportInput, transitionInput } from './validation.ts';
-import { deadlineState, distanceMeters, priorityScore, transitionProblem } from './workflow.ts';
+import { deadlineState, distanceMeters, transitionProblem } from './workflow.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -25,25 +25,37 @@ const detail = {
   inspector: { select: { id: true, name: true } },
   district: { select: { name: true } },
   rating: { select: { score: true, comment: true, createdAt: true } },
-  task: { select: { deadline: true, completedAt: true, instruction: true } },
+  task: { select: { deadline: true, completedAt: true, instruction: true, contractor: { select: { id: true, name: true } }, revisions: {
+    orderBy: { number: 'desc' }, select: {
+      number: true, instruction: true, area: true, rateKopecks: true, costKopecks: true, deadline: true, issuedAt: true, acceptedAt: true,
+      contractor: { select: { id: true, name: true } }, issuer: { select: { name: true } },
+      submissions: { orderBy: { id: 'desc' }, select: { area: true, note: true, photoId: true, submittedAt: true } },
+    },
+  } } },
   photos: { select: { id: true, kind: true }, orderBy: { createdAt: 'desc' } },
   history: { select: { status: true, note: true, createdAt: true }, orderBy: { id: 'desc' } },
 } satisfies Prisma.DefectSelect;
 
 export type Viewer = { id: string; role: Role };
 
-export function visibleTo(viewer: Viewer) {
-  return viewer.role === 'RESIDENT' ? { authorId: viewer.id } : {};
+export function visibleTo(viewer: Viewer): Prisma.DefectWhereInput {
+  if (viewer.role === 'RESIDENT') return { authorId: viewer.id };
+  if (viewer.role === 'CONTRACTOR') return { task: { is: { contractorId: viewer.id } } };
+  return {};
 }
 
 export async function reportDetails(db: PrismaClient, id: number, viewer: Viewer) {
   const row = await db.defect.findFirst({ where: { id, ...visibleTo(viewer) }, select: detail });
   if (!row) throw new HttpError(404, 'Заявка не найдена.');
-  const { instruction, ...taskDates } = row.task ?? { instruction: null };
+  const task = row.task;
   return {
     ...row,
-    task: row.task && (viewer.role === 'INSPECTOR' ? { ...taskDates, instruction } : taskDates),
-    deadlineState: deadlineState(row.task),
+    task: task && (viewer.role === 'RESIDENT' ? { deadline: task.deadline, completedAt: task.completedAt } : {
+      ...task,
+      revisions: task.revisions.filter(revision => viewer.role !== 'CONTRACTOR' || revision.contractor.id === viewer.id)
+        .map(revision => ({ ...revision, costKopecks: Number(revision.costKopecks) })),
+    }),
+    deadlineState: deadlineState(task),
   };
 }
 
@@ -118,31 +130,21 @@ export async function createReport(db: PrismaClient, authorId: string, input: z.
 
 export async function changeStatus(db: PrismaClient, id: number, inspectorId: string, input: z.output<typeof transitionInput>) {
   await db.$transaction(async tx => {
-    const row = await tx.defect.findUnique({ where: { id }, include: { type: true } });
+    const row = await tx.defect.findUnique({ where: { id }, include: { task: true } });
     if (!row) throw new HttpError(404, 'Заявка не найдена.');
     const stale = () => new HttpError(409, 'Заявка уже изменена. Откройте актуальную карточку.');
     if (row.version !== input.version) throw stale();
+    if (row.status === 'ACCEPTED' && input.status === 'IN_PROGRESS') throw new HttpError(422, 'Назначьте подрядчика, чтобы выдать наряд.');
+    if (input.status === 'REVIEW' && row.task?.contractorId) throw new HttpError(422, 'Протокол отправляет назначенный подрядчик.');
     const problem = transitionProblem(row, input, inspectorId);
     if (problem) throw new HttpError(422, problem);
 
     const data: Prisma.DefectUncheckedUpdateManyInput = {
       status: input.status, inspectorId, version: { increment: 1 },
     };
-    const startWork = row.status === 'ACCEPTED' && input.status === 'IN_PROGRESS';
-    if (startWork && input.severity) {
-      const type = input.typeId ? await tx.defectType.findUnique({ where: { id: input.typeId } }) : row.type;
-      if (!type) throw new HttpError(400, 'Выберите тип дефекта из справочника.');
-      Object.assign(data, {
-        severity: input.severity, area: input.area, inspectionNote: input.note, typeId: type.id,
-        priority: priorityScore(type.weight, input.severity),
-      });
-    }
     const updated = await tx.defect.updateMany({ where: { id, version: input.version }, data });
     if (!updated.count) throw stale();
 
-    if (startWork && input.instruction && input.deadline) {
-      await tx.task.create({ data: { defectId: id, instruction: input.instruction, deadline: input.deadline } });
-    }
     if (input.status === 'COMPLETED') {
       await tx.task.update({ where: { defectId: id }, data: { completedAt: new Date() } });
     }

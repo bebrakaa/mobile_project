@@ -5,31 +5,37 @@ const db = new PrismaClient();
 
 try {
   const types = [
-    { id: 'pavement', label: 'Дорожное покрытие', weight: 2 },
-    { id: 'marking', label: 'Дорожная разметка', weight: 1 },
-    { id: 'sign', label: 'Дорожный знак', weight: 3 },
-    { id: 'signal', label: 'Светофор', weight: 4 },
-    { id: 'other', label: 'Другой дефект', weight: 1 },
+    { id: 'pavement', label: 'Дорожное покрытие', weight: 2, rateKopecks: 145_000 },
+    { id: 'marking', label: 'Дорожная разметка', weight: 1, rateKopecks: 110_000 },
+    { id: 'sign', label: 'Дорожный знак', weight: 3, rateKopecks: 290_000 },
+    { id: 'signal', label: 'Светофор', weight: 4, rateKopecks: 370_000 },
+    { id: 'other', label: 'Другой дефект', weight: 1, rateKopecks: 120_000 },
   ];
   for (const type of types) {
-    await db.defectType.upsert({ where: { id: type.id }, create: type, update: type });
+    await db.defectType.upsert({ where: { id: type.id }, create: type, update: { label: type.label, weight: type.weight } });
+    await db.defectType.updateMany({ where: { id: type.id, rateKopecks: 0 }, data: { rateKopecks: type.rateKopecks } });
   }
   for (const [id, name] of [['leninsky', 'Ленинский'], ['oktyabrsky', 'Октябрьский'], ['frunzensky', 'Фрунзенский']]) {
     await db.district.upsert({ where: { id }, create: { id, name }, update: { name } });
   }
 
-  const { INSPECTOR_EMAIL, INSPECTOR_PASSWORD, INSPECTOR_NAME = 'Дежурный инспектор' } = process.env;
-  if (INSPECTOR_EMAIL || INSPECTOR_PASSWORD) {
-    if (!INSPECTOR_EMAIL?.includes('@') || !INSPECTOR_PASSWORD || INSPECTOR_PASSWORD.length < 12
-      || Buffer.byteLength(INSPECTOR_PASSWORD) > 72) {
-      throw new Error('Укажите email и пароль инспектора длиной от 12 символов и не более 72 байт.');
+  const { INSPECTOR_EMAIL, INSPECTOR_PASSWORD, INSPECTOR_NAME = 'Дежурный инспектор',
+    CONTRACTOR_EMAIL, CONTRACTOR_PASSWORD, CONTRACTOR_NAME = 'Дорожная служба' } = process.env;
+  for (const account of [
+    { email: INSPECTOR_EMAIL, password: INSPECTOR_PASSWORD, name: INSPECTOR_NAME, role: 'INSPECTOR' },
+    { email: CONTRACTOR_EMAIL, password: CONTRACTOR_PASSWORD, name: CONTRACTOR_NAME, role: 'CONTRACTOR' },
+  ]) {
+    if (!account.email && !account.password) continue;
+    if (!account.email?.includes('@') || !account.password || account.password.length < 12
+      || Buffer.byteLength(account.password) > 72) {
+      throw new Error(`Укажите email и пароль для ${account.role} длиной от 12 символов и не более 72 байт.`);
     }
-    const email = INSPECTOR_EMAIL.trim().toLowerCase();
+    const email = account.email.trim().toLowerCase();
     const existing = await db.user.findUnique({ where: { email } });
-    if (existing && existing.role !== 'INSPECTOR') throw new Error('Email уже занят обычным аккаунтом.');
+    if (existing && existing.role !== account.role) throw new Error('Email уже занят аккаунтом с другой ролью.');
     if (!existing) {
       await db.user.create({
-        data: { email, name: INSPECTOR_NAME, passwordHash: await bcrypt.hash(INSPECTOR_PASSWORD, 12), role: 'INSPECTOR' },
+        data: { email, name: account.name, passwordHash: await bcrypt.hash(account.password, 12), role: account.role },
       });
     }
   }

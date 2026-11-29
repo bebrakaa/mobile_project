@@ -104,14 +104,14 @@ function RoadMonitor() {
     setSession(active);
   }} />;
 
-  const inspector = session.user.role === 'INSPECTOR';
+  const resident = session.user.role === 'RESIDENT';
   return <NavigationContainer>
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink, headerShadowVisible: false }}>
       <Stack.Screen name="Home" options={{ title: 'Дорожный монитор' }}>
         {({ navigation }) => <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
           onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })} />}
       </Stack.Screen>
-      {!inspector && <Stack.Screen name="New" options={{ title: 'Новая заявка' }}>
+      {resident && <Stack.Screen name="New" options={{ title: 'Новая заявка' }}>
         {({ navigation }) => <NewReport session={session} onCreated={id => navigation.replace('Report', { id })} />}
       </Stack.Screen>}
       <Stack.Screen name="Report" options={({ route }) => ({ title: `Заявка № ${route.params.id}` })}>

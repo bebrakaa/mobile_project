@@ -1,19 +1,19 @@
 import { z } from 'zod';
 
-export const statusSchema = z.enum(['PENDING', 'ACCEPTED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
+export const statusSchema = z.enum(['PENDING', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
 const id = z.int().positive();
 const count = z.int().nonnegative();
 const date = z.iso.datetime();
 const person = z.object({ id: z.string(), name: z.string() });
 const district = z.object({ id: z.string(), name: z.string() });
-export const userSchema = person.extend({ email: z.email(), role: z.enum(['RESIDENT', 'INSPECTOR']) });
+export const userSchema = person.extend({ email: z.email(), role: z.enum(['RESIDENT', 'INSPECTOR', 'CONTRACTOR']) });
 export const sessionSchema = z.object({ user: userSchema, token: z.string().min(1) });
 export const catalogSchema = z.object({
-  types: z.array(z.object({ id: z.string(), label: z.string(), weight: z.int() })),
+  types: z.array(z.object({ id: z.string(), label: z.string(), weight: z.int(), rateKopecks: count.optional() })),
   districts: z.array(district),
 });
 const mapReport = z.object({
-  id, status: statusSchema, type: z.object({ label: z.string() }),
+  id, status: statusSchema, type: z.object({ label: z.string(), id: z.string().optional() }),
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
 });
 const report = mapReport.extend({
@@ -22,12 +22,19 @@ const report = mapReport.extend({
   task: z.object({ deadline: date, completedAt: date.nullable(), instruction: z.string().optional() }).nullable(),
 });
 export const ratingSchema = z.object({ score: z.int().min(1).max(5), comment: z.string().nullable(), createdAt: date });
+const revision = z.object({
+  number: id, instruction: z.string(), area: z.number(), rateKopecks: count, costKopecks: count,
+  deadline: date, issuedAt: date, acceptedAt: date.nullable(), contractor: person, issuer: z.object({ name: z.string() }),
+  submissions: z.array(z.object({ area: z.number(), note: z.string(), photoId: z.string(), submittedAt: date })),
+});
 export const reportDetailSchema = report.extend({
   description: z.string(), severity: z.number().nullable(), area: z.number().nullable(), inspectionNote: z.string().nullable(),
   inspector: person.nullable(),
   photos: z.array(z.object({ id: z.string(), kind: z.enum(['BEFORE', 'AFTER']) })),
   history: z.array(z.object({ status: statusSchema, note: z.string().nullable(), createdAt: date })),
   rating: ratingSchema.nullable(),
+  task: z.object({ deadline: date, completedAt: date.nullable(), instruction: z.string().optional(),
+    contractor: person.nullable().optional(), revisions: z.array(revision).optional() }).nullable(),
 });
 export const pageSchema = z.object({ items: z.array(report), before: id.nullable() });
 export const mapSchema = z.array(mapReport);

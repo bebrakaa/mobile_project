@@ -13,9 +13,9 @@ async function setup(t: TestContext) {
   const db = new PrismaClient({ datasourceUrl: url });
   t.after(() => db.$disconnect());
   const testId = randomUUID();
-  const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2 } });
+  const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2, rateKopecks: 145_000 } });
   const district = await db.district.create({ data: { id: testId, name: 'Тестовый район' } });
-  const emails = ['resident', 'other', 'inspector', 'recipient'].map(name => `${name}-${testId}@example.test`);
+  const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor'].map(name => `${name}-${testId}@example.test`);
   t.after(async () => {
     await db.defect.deleteMany({ where: { typeId: type.id } });
     await db.user.deleteMany({ where: { email: { in: emails } } });
@@ -29,6 +29,9 @@ async function setup(t: TestContext) {
   const nextInspector = await db.user.create({
     data: { email: emails[3], name: 'Второй инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
   });
+  const contractorAccounts = await Promise.all(emails.slice(4).map((email, index) => db.user.create({
+    data: { email, name: `Подрядчик ${index + 1}`, role: 'CONTRACTOR', passwordHash: bcrypt.hashSync(password, 12) },
+  })));
   const server = createApi(db, randomUUID()).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -62,7 +65,15 @@ async function setup(t: TestContext) {
     requestKey: randomUUID(), typeId: type.id, districtId: district.id, address: 'ул. Горького, 59',
     latitude: 56.12, longitude: 40.4, description: 'Выбоина возле остановки', photo,
   };
-  return { db, request, resident, other, inspector, input, photo, password, emails, nextInspector, district };
+  async function contractorSession(index: number) {
+    const { email, id } = contractorAccounts[index];
+    const response = await request('/auth/login', 'POST', undefined, { email, password });
+    assert.equal(response.status, 200);
+    const session = await response.json();
+    assert.equal(session.user.role, 'CONTRACTOR');
+    return { id, token: session.token as string };
+  }
+  return { db, request, resident, other, inspector, input, photo, password, emails, nextInspector, district, contractorSession };
 }
 
 async function submit({ request, resident, input }: Awaited<ReturnType<typeof setup>>) {
@@ -91,7 +102,9 @@ test('REST: повторная отправка и изоляция данных
 
 test('REST: полный цикл, конкурентное принятие и обратная связь', async t => {
   const fixture = await setup(t);
-  const { request, resident, other, inspector, photo } = fixture;
+  const { request, resident, other, inspector, photo, contractorSession } = fixture;
+  const performer = await contractorSession(0);
+  const unassigned = await contractorSession(1);
   const report = await submit(fixture);
   const path = `/reports/${report.id}`;
   const update = (token: string, payload: object) => request(`${path}/status`, 'PATCH', token, payload);
@@ -99,16 +112,42 @@ test('REST: полный цикл, конкурентное принятие и 
   const approvals = await Promise.all(Array.from({ length: 2 }, () => update(inspector, { status: 'ACCEPTED', version: 1 })));
   assert.deepEqual(approvals.map(response => response.status).sort(), [200, 409]);
   assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 2 })).status, 422);
-  assert.equal((await update(inspector, {
-    status: 'IN_PROGRESS', version: 2, severity: 3, area: 0.4, note: 'Зафиксирован дефект',
+  const work = {
+    contractorId: performer.id, version: 2, severity: 3, area: 0.4, note: 'Зафиксирован дефект',
     deadline: new Date(Date.now() + 86_400_000).toISOString(), instruction: 'Заделать выбоину',
-  })).status, 200);
-  assert.equal((await update(inspector, { status: 'REVIEW', version: 3, note: 'Дефект устранён', photo })).status, 200);
-  assert.equal((await update(inspector, { status: 'COMPLETED', version: 4 })).status, 422);
-  assert.equal((await update(inspector, { status: 'COMPLETED', version: 4, confirmed: true })).status, 200);
+  };
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, contractorId: undefined })).status, 400);
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, deadline: new Date(0).toISOString() })).status, 422);
+  assert.equal((await request(`${path}/work`, 'PUT', performer.token, work)).status, 403);
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, work)).status, 200);
+  assert.equal((await request(path, 'GET', unassigned.token)).status, 404);
+  assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', unassigned.token)).status, 404);
+  assert.deepEqual(await (await request('/map', 'GET', unassigned.token)).json(), []);
+  assert.deepEqual((await (await request('/reports?scope=overdue', 'GET', unassigned.token)).json()).items, []);
+  assert.deepEqual((await (await request('/reports', 'GET', performer.token)).json()).items.map((item: { id: number }) => item.id), [report.id]);
+  const accept = (token: string, version: number) => request(`${path}/work/accept`, 'POST', token, { version });
+  const publish = (token: string, version: number, evidence?: string) => request(`${path}/work/result`, 'POST', token, {
+    version, area: 0.35, note: 'Дефект устранён', photo: evidence,
+  });
+  assert.equal((await accept(unassigned.token, 3)).status, 404);
+  assert.equal((await publish(performer.token, 3, photo)).status, 422);
+  assert.equal((await accept(performer.token, 3)).status, 200);
+  assert.equal((await update(inspector, { status: 'REVIEW', version: 4, note: 'Дефект устранён', photo })).status, 422);
+  assert.equal((await publish(performer.token, 4)).status, 400);
+  assert.equal((await publish(performer.token, 4, photo)).status, 200);
+  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 5 })).status, 422);
+  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 5, note: 'Доработать края' })).status, 200);
+  const submissions = await Promise.all(Array.from({ length: 2 }, () => publish(performer.token, 6, photo)));
+  assert.deepEqual(submissions.map(response => response.status).sort(), [200, 409]);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 7 })).status, 422);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 7, confirmed: true })).status, 200);
+  const internal = await (await request(path, 'GET', inspector)).json();
+  assert.equal(internal.task.revisions[0].costKopecks, 58_000);
+  assert.deepEqual(internal.task.revisions[0].submissions.map((entry: { area: number }) => entry.area), [0.35, 0.35]);
   const result = await (await request(path, 'GET', resident)).json();
-  assert.deepEqual(result.history.map((entry: { status: string }) => entry.status), ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'ACCEPTED', 'PENDING']);
-  assert.equal(result.photos.length, 2);
+  const history = ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'REVIEW', 'IN_PROGRESS', 'ASSIGNED', 'ACCEPTED'];
+  assert.deepEqual(result.history.map((entry: { status: string }) => entry.status), [...history, 'PENDING']);
+  assert.equal(result.photos.length, 3);
   assert.equal(result.task.instruction, undefined);
   assert.equal(result.deadlineState, 'DONE');
   const feedback = { score: 4, comment: 'Покрытие восстановили' };
@@ -120,13 +159,38 @@ test('REST: полный цикл, конкурентное принятие и 
   assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 1 })).status, 409);
   assert.equal((await (await request(path, 'GET', inspector)).json()).rating.score, 4);
   const updates = await (await request('/updates', 'GET', resident)).json();
-  assert.equal(updates.unread, 4);
-  assert.deepEqual(updates.items.map((entry: { status: string }) => entry.status), ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'ACCEPTED']);
+  assert.equal(updates.unread, 7);
+  assert.deepEqual(updates.items.map((entry: { status: string }) => entry.status), history);
   const read = `/updates/${updates.items[0].id}/read`;
   assert.equal((await request(read, 'PATCH', other)).status, 404);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
-  assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 3);
+  assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 6);
+});
+
+test('REST: перевыдача наряда сохраняет старую смету и отзывает доступ прежнего подрядчика', async t => {
+  const fixture = await setup(t);
+  const { request, inspector, contractorSession } = fixture;
+  const [first, second] = await Promise.all([contractorSession(0), contractorSession(1)]);
+  const report = await submit(fixture);
+  const path = `/reports/${report.id}`;
+  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  const work = { contractorId: first.id, version: 2, instruction: 'Восстановить покрытие', note: 'Результат осмотра', area: 2,
+    severity: 2, deadline: new Date(Date.now() + 2 * 86_400_000).toISOString() };
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, work)).status, 200);
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, version: 3 })).status, 422);
+  assert.equal((await request(`${path}/work/accept`, 'POST', first.token, { version: 3 })).status, 200);
+  const reissued = await request(`${path}/work`, 'PUT', inspector, { ...work, contractorId: second.id, area: 3, version: 4 });
+  assert.equal(reissued.status, 200);
+  const row = await reissued.json();
+  assert.deepEqual(row.task.revisions.map((revision: { number: number; costKopecks: number }) => [revision.number, revision.costKopecks]), [[2, 435_000], [1, 290_000]]);
+  assert.equal(row.task.revisions[0].acceptedAt, null);
+  assert.ok(row.task.revisions[1].acceptedAt);
+  assert.equal((await request(path, 'GET', first.token)).status, 404);
+  const visible = await (await request(path, 'GET', second.token)).json();
+  assert.equal(visible.task.revisions.length, 1);
+  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 4 })).status, 409);
+  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 5 })).status, 200);
 });
 
 test('REST: передача ответственному и аналитика по району и периоду', async t => {

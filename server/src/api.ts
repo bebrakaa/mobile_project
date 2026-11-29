@@ -6,8 +6,9 @@ import jwt from 'jsonwebtoken';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reassignReport, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
-import { loginInput, registerInput, reportInput, status, transitionInput } from './validation.ts';
+import { loginInput, registerInput, reportInput, status, transitionInput, workOrderInput, workResultInput } from './validation.ts';
 import { deadlineState } from './workflow.ts';
+import { issueOrder, performOrder } from './work-orders.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
@@ -80,6 +81,11 @@ export function createApi(db: PrismaClient, secret: string) {
     return user;
   }
 
+  function contractor(user: Viewer) {
+    if (user.role !== 'CONTRACTOR') throw new HttpError(403, 'Действие доступно подрядчику.');
+    return user;
+  }
+
   api.get('/me', (_req, res) => res.json(res.locals.user));
   api.get('/catalog', async (_req, res) => {
     const [types, districts] = await Promise.all([
@@ -95,7 +101,7 @@ export function createApi(db: PrismaClient, secret: string) {
       where: {
         ...visibleTo(user), status: query.status, id: query.before && { lt: query.before },
         inspectorId: query.scope === 'mine' ? user.id : undefined,
-        task: query.scope === 'overdue' ? { is: { completedAt: null, deadline: { lt: new Date() } } } : undefined,
+        AND: query.scope === 'overdue' ? { task: { is: { completedAt: null, deadline: { lt: new Date() } } } } : undefined,
       },
       take: 31, orderBy: { id: 'desc' }, select: summary,
     });
@@ -134,6 +140,10 @@ export function createApi(db: PrismaClient, secret: string) {
       where: { role: 'INSPECTOR', id: { not: user.id } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true },
     }));
+  });
+  api.get('/contractors', async (_req, res) => {
+    inspector(res.locals.user);
+    res.json(await db.user.findMany({ where: { role: 'CONTRACTOR' }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }));
   });
   api.patch('/reports/:id/inspector', express.json({ limit: '8kb' }), async (req, res) => {
     const user = inspector(res.locals.user);
@@ -202,6 +212,26 @@ export function createApi(db: PrismaClient, secret: string) {
   });
 
   const json = express.json({ limit: '6mb' });
+  api.put('/reports/:id/work', express.json({ limit: '8kb' }), async (req, res) => {
+    const user = inspector(res.locals.user);
+    const id = idInput.parse(req.params.id);
+    await issueOrder(db, id, user, workOrderInput.parse(req.body));
+    res.json(await reportDetails(db, id, user));
+  });
+  api.post('/reports/:id/work/accept', express.json({ limit: '1kb' }), async (req, res) => {
+    const user = contractor(res.locals.user);
+    const id = idInput.parse(req.params.id);
+    const { version } = z.object({ version: z.number().int().positive() }).parse(req.body);
+    await performOrder(db, id, user, version);
+    res.json(await reportDetails(db, id, user));
+  });
+  api.post('/reports/:id/work/result', json, async (req, res) => {
+    const user = contractor(res.locals.user);
+    const id = idInput.parse(req.params.id);
+    const result = workResultInput.parse(req.body);
+    await performOrder(db, id, user, result.version, result);
+    res.json(await reportDetails(db, id, user));
+  });
   api.post('/reports', json, async (req, res) => {
     const user: Viewer = res.locals.user;
     if (user.role !== 'RESIDENT') throw new HttpError(403, 'Подать заявку может житель.');
