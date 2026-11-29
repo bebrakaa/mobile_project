@@ -1,6 +1,7 @@
 """Drive the installed Android app through a real report on the isolated API."""
 
 import binascii
+import json
 import re
 import struct
 import subprocess
@@ -8,6 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 PACKAGE = "ru.bebrakaa.roadmonitor"
 OUTPUT = Path("acceptance-output")
@@ -166,6 +168,16 @@ def verify_layouts():
         screenshot(f"15-layout-{width}x{height}")
 
 
+def resident_reports():
+    base = "http://127.0.0.1:4000/api"
+    login = Request(f"{base}/auth/login", json.dumps({"email": RESIDENT, "password": RESIDENT_PASSWORD}).encode(),
+                    {"Content-Type": "application/json"})
+    with urlopen(login, timeout=10) as response:
+        token = json.load(response)["token"]
+    with urlopen(Request(f"{base}/reports", headers={"Authorization": f"Bearer {token}"}), timeout=10) as response:
+        return json.load(response)["items"]
+
+
 def run():
     print("01 Register the resident through Android.")
     fixture_photo()
@@ -191,12 +203,29 @@ def run():
     find("Приложите фото дефекта.", scroll=2)
     screenshot("02-validation")
 
-    print("03 Submit the draft with a photo from the Android gallery.")
+    print("03 Lose the Android API connection, reopen the draft and retry exactly once.")
     choose_photo()
     find("Фото дефекта", scroll=1)
-    tap("Отправить заявку", clickable=True, scroll=4)
+    adb("reverse", "--remove", "tcp:4000")
+    try:
+        tap("Отправить заявку", clickable=True, scroll=4)
+        find("Не удалось связаться с сервером. Проверьте подключение и повторите.", scroll=2, timeout=50)
+        find("Повторить отправку", clickable=True, scroll=2)
+        screenshot("03a-offline-draft")
+        assert not resident_reports(), "The server received a report while the Android API connection was down."
+    finally:
+        adb("reverse", "tcp:4000", "tcp:4000")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    find("Мои заявки")
+    tap(r"Новая заявка", pattern=True, clickable=True)
+    find("Фото дефекта", scroll=7)
+    tap("Повторить отправку", clickable=True, scroll=4)
     find(r"^Заявка № \d+$", pattern=True)
     find("На модерации")
+    rows = resident_reports()
+    assert len(rows) == 1 and rows[0]["address"] == ADDRESS, f"Expected one saved report, found {len(rows)}."
+    find(f"Заявка № {rows[0]['id']}")
     screenshot("03-pending")
     back()
     logout()
@@ -245,7 +274,8 @@ def run():
     sign_in(CONTRACTOR, CONTRACTOR_PASSWORD)
     find("Мои наряды")
     tap(ADDRESS, pattern=True, scroll=3)
-    tap("Принять наряд", scroll=7)
+    tap("Принять наряд", clickable=True, scroll=7)
+    find("Протокол устранения", scroll=-4)
     enter("Фактический объём, м²", "0.68", scroll=6)
     enter("Комментарий к результату", "Pavement repaired.", scroll=4)
     choose_photo()
