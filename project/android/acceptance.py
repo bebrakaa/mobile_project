@@ -53,13 +53,13 @@ def swipe(up=True):
     time.sleep(.4)
 
 
-def find(label, *, pattern=False, field=False, scroll=0, timeout=30):
+def find(label, *, pattern=False, field=False, clickable=False, scroll=0, timeout=30):
     deadline = time.monotonic() + timeout
     swipes = 0
     while time.monotonic() < deadline:
         nodes = ui()
         for node in nodes:
-            if matches(node, label, pattern, field) and node.get("enabled") != "false":
+            if matches(node, label, pattern, field) and node.get("enabled") != "false" and (not clickable or node.get("clickable") == "true"):
                 return node
         if swipes < abs(scroll):
             swipe(scroll > 0)
@@ -213,7 +213,12 @@ def run():
     enter("Комментарий к результату", "Pavement repaired.", scroll=4)
     choose_photo()
     find("Фото результата", scroll=1)
-    tap("Передать на приёмку", scroll=3)
+    screenshot("04b-contractor-before-submit")
+    tap("Передать на приёмку", clickable=True, scroll=4)
+    time.sleep(2)
+    screenshot("04b-contractor-after-submit")
+    ui()
+    (OUTPUT / "contractor-after-submit.xml").write_bytes(adb("exec-out", "cat", "/sdcard/window.xml"))
     find("На приёмке", scroll=-7)
     back()
     logout()
