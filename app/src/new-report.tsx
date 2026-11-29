@@ -1,3 +1,4 @@
+import { catalogSchema, reportDetailSchema, reportIdSchema } from './contracts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
@@ -33,7 +34,7 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     set('longitude', point.longitude.toFixed(6));
   }
   async function loadCatalog() {
-    try { setCatalog(await api<Catalog>('/catalog', session.token)); }
+    try { setCatalog(await api(catalogSchema, '/catalog', session.token)); }
     catch (failure) { setError(message(failure)); }
   }
   useEffect(() => {
@@ -105,7 +106,7 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
       if (!file.exists) {
         if (draft.pending) {
           try {
-            const result = await api<{ id: number }>(`/reports/request/${draft.requestKey}`, session.token);
+            const result = await api(reportIdSchema, `/reports/request/${draft.requestKey}`, session.token);
             await finish(result.id, file);
             return;
           } catch (failure) {
@@ -121,14 +122,14 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
       await AsyncStorage.setItem(key, JSON.stringify(pending));
       setDraft(pending);
       try {
-        const created = await api<ReportDetail>('/reports', session.token, 'POST', {
+        const created = await api(reportDetailSchema, '/reports', session.token, 'POST', {
           requestKey: draft.requestKey, typeId: draft.typeId, districtId: draft.districtId || undefined,
           description: draft.description, address: draft.address, latitude, longitude, photo,
         });
         await finish(created.id, file);
       } catch (failure) {
         if (!(failure instanceof ApiError && failure.status === 409)) throw failure;
-        const result = await api<{ id: number }>(`/reports/request/${draft.requestKey}`, session.token);
+        const result = await api(reportIdSchema, `/reports/request/${draft.requestKey}`, session.token);
         await finish(result.id, file);
       }
     } catch (failure) {

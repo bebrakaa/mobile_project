@@ -1,3 +1,4 @@
+import { inspectorsSchema, reportDetailSchema } from './contracts';
 import { useState } from 'react';
 import { Alert, Share, Text, View } from 'react-native';
 import { api, ApiError, localDate, message, type ReportDetail } from './api';
@@ -14,7 +15,7 @@ export function Assignment({ report, token, onUpdated, onRefresh }: {
   async function load() {
     setBusy(true);
     setError('');
-    try { setInspectors(await api<{ id: string; name: string }[]>('/inspectors', token)); }
+    try { setInspectors(await api(inspectorsSchema, '/inspectors', token)); }
     catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
@@ -23,7 +24,7 @@ export function Assignment({ report, token, onUpdated, onRefresh }: {
     setBusy(true);
     setError('');
     try {
-      onUpdated(await api<ReportDetail>(`/reports/${report.id}/inspector`, token, 'PATCH', { inspectorId, version: report.version }));
+      onUpdated(await api(reportDetailSchema, `/reports/${report.id}/inspector`, token, 'PATCH', { inspectorId, version: report.version }));
     } catch (failure) {
       setError(message(failure));
       setStale(failure instanceof ApiError && failure.status === 409);

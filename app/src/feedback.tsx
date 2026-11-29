@@ -1,3 +1,4 @@
+import { ratingSchema } from './contracts';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, localDate, message, type Rating, type ReportUpdate } from './api';
@@ -26,7 +27,7 @@ export function ReportRating({ reportId, token, rating, canRate, onSaved }: {
     setBusy(true);
     setError('');
     try {
-      onSaved(await api<Rating>(`/reports/${reportId}/rating`, token, 'POST', { score, comment: comment.trim() || undefined }));
+      onSaved(await api(ratingSchema, `/reports/${reportId}/rating`, token, 'POST', { score, comment: comment.trim() || undefined }));
     } catch (failure) {
       setError(message(failure));
     } finally {
