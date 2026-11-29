@@ -3,7 +3,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { api, localDate, message, statuses, type MapReport, type Page, type Report, type ReportUpdate, type Session, type Stats, type Status, type UpdatesPage } from './api';
+import { api, localDate, message, roleLabels, statuses, type MapReport, type Page, type Report, type ReportUpdate, type Session, type Stats, type Status, type UpdatesPage } from './api';
 import { UpdateCard } from './feedback';
 import { InspectionMap } from './inspection-map';
 import { Statistics, type StatsPeriod } from './statistics';
@@ -23,11 +23,12 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
 }
 
 type Section = 'list' | 'map' | 'updates' | 'profile';
-export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
-  session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>;
+export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin }: {
+  session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>; onAdmin: () => void;
 }) {
-  const [section, setSection] = useState<Section>('list');
-  const [filter, setFilter] = useState<Status | ''>('');
+  const role = session.user.role;
+  const [section, setSection] = useState<Section>(role === 'ANALYST' ? 'profile' : role === 'ROAD_USER' ? 'map' : 'list');
+  const [filter, setFilter] = useState<Status | ''>(role === 'MODERATOR' ? 'PENDING' : role === 'ENGINEER' ? 'INSPECTED' : '');
   const [scope, setScope] = useState<'' | 'mine' | 'overdue'>('');
   const [page, setPage] = useState<Page>();
   const [points, setPoints] = useState<MapReport[]>();
@@ -37,8 +38,10 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
   const [days, setDays] = useState<StatsPeriod>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const inspector = session.user.role === 'INSPECTOR';
-  const contractor = session.user.role === 'CONTRACTOR';
+  const inspector = role === 'INSPECTOR';
+  const contractor = role === 'CONTRACTOR';
+  const resident = role === 'RESIDENT';
+  const hasStats = inspector || role === 'ANALYST' || role === 'ADMIN';
   const revision = useRef(0);
   const parameters = [filter && `status=${filter}`, scope && `scope=${scope}`].filter(Boolean).join('&');
   const query = parameters ? `/reports?${parameters}` : '/reports';
@@ -60,13 +63,13 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       } else if (section === 'updates') {
         const data = await api(updatesSchema, '/updates', session.token);
         if (current()) setUpdates(data);
-      } else if (inspector) {
+      } else if (hasStats) {
         const data = await api(statsSchema, statsPath, session.token);
         if (current()) setStats({ query: statsPath, data });
       }
     } catch (failure) { if (current()) setError(message(failure)); }
     finally { if (current()) setBusy(false); }
-  }, [section, query, session.token, inspector, statsPath]);
+  }, [section, query, session.token, hasStats, statsPath]);
 
   useFocusEffect(useCallback(() => {
     const signal = { active: true };
@@ -103,14 +106,16 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
     finally { if (request === revision.current) setBusy(false); }
   }
 
-  const tabs: [Section, string][] = [['list', inspector ? 'Очередь' : contractor ? 'Наряды' : 'Заявки'], ['map', 'Карта']];
-  if (!inspector && !contractor) tabs.push(['updates', 'Обновления']);
+  const tabs: [Section, string][] = [];
+  if (role !== 'ANALYST' && role !== 'ROAD_USER') tabs.push(['list', contractor ? 'Наряды' : resident ? 'Заявки' : 'Очередь']);
+  if (role !== 'ANALYST') tabs.push(['map', 'Карта']);
+  if (resident) tabs.push(['updates', 'Обновления']);
   tabs.push(['profile', 'Профиль']);
   return <View style={ui.page}>
     <PageView>
       {section === 'list' && <>
-        <Text style={ui.title}>{inspector ? 'Очередь заявок' : contractor ? 'Мои наряды' : 'Мои заявки'}</Text>
-        {!inspector && !contractor && <Button label="＋ Новая заявка" onPress={onNew} />}
+        <Text style={ui.title}>{contractor ? 'Мои наряды' : resident ? 'Мои заявки' : role === 'MODERATOR' ? 'Очередь модерации' : 'Очередь заявок'}</Text>
+        {resident && <Button label="＋ Новая заявка" onPress={onNew} />}
         {inspector && <View style={ui.row}>
           {([['', 'Вся очередь'], ['mine', 'Назначены мне'], ['overdue', 'Просрочены']] as const).map(([value, label]) =>
             <Choice key={value} label={label} selected={scope === value} disabled={busy}
@@ -144,17 +149,18 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       {section === 'profile' && <>
         <Text style={ui.title}>Профиль</Text>
         <View style={ui.card}><Text style={ui.heading}>{session.user.name}</Text><Text style={ui.body}>{session.user.email}</Text>
-          <Text style={ui.muted}>{inspector ? 'Инспектор' : contractor ? 'Подрядчик' : 'Житель'}</Text></View>
+          <Text style={ui.muted}>{roleLabels[role]}</Text></View>
         {stats && <Statistics stats={stats.data} district={district} days={days} busy={busy}
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
-        {pushAvailable && <PushSettings session={session} />}
+        {pushAvailable && (resident || inspector || contractor) && <PushSettings session={session} />}
+        {role === 'ADMIN' && <Button label="Аккаунты и журнал" onPress={onAdmin} />}
         <Button label="Справка" onPress={onHelp} />
         <PrivacyLink />
         <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
       </>}
       {busy && <Loading />}
       {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
-      {(section !== 'profile' || inspector) && <Button label={error ? 'Повторить загрузку' : 'Обновить'} secondary disabled={busy} onPress={() => void load({ active: true })} />}
+      {(section !== 'profile' || hasStats) && <Button label={error ? 'Повторить загрузку' : 'Обновить'} secondary disabled={busy} onPress={() => void load({ active: true })} />}
     </PageView>
     <SafeAreaView edges={['bottom']} style={{ borderTopWidth: 1, borderColor: color.line, backgroundColor: color.paper }}>
       <View style={{ flexDirection: 'row', paddingHorizontal: 12 }}>

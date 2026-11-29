@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient, PushKind, Status } from '@prisma/client';
 async function enqueue(tx: Prisma.TransactionClient, event: {
   key: string; kind: PushKind; userId: string; defectId: number; status?: Status;
 }) {
-  const devices = await tx.pushDevice.findMany({ where: { userId: event.userId, revokedAt: null }, select: { id: true } });
+  const devices = await tx.pushDevice.findMany({ where: { userId: event.userId, revokedAt: null, user: { blockedAt: null } }, select: { id: true } });
   await tx.pushEvent.create({ data: { ...event, deliveries: { create: devices.map(device => ({ deviceId: device.id })) } } });
 }
 

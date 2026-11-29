@@ -12,11 +12,17 @@ enum Role {
   INSPECTOR
   CONTRACTOR
   GIS
+  MODERATOR
+  ENGINEER
+  ANALYST
+  ADMIN
+  ROAD_USER
 }
 
 enum Status {
   PENDING
   ACCEPTED
+  INSPECTED
   ASSIGNED
   IN_PROGRESS
   REVIEW
@@ -27,6 +33,7 @@ enum Status {
 enum PhotoKind {
   BEFORE
   AFTER
+  INSPECTION
 }
 
 model User {
@@ -36,6 +43,7 @@ model User {
   passwordHash String
   role         Role     @default(RESIDENT)
   createdAt    DateTime @default(now())
+  blockedAt    DateTime?
   reports      Defect[] @relation("author")
   assignments  Defect[] @relation("inspector")
   currentWork  Task[]
@@ -46,6 +54,8 @@ model User {
   pushEvents   PushEvent[]
   geoEdits     GeoFeature[] @relation("geoEditor")
   geoZones     GeoFeature[] @relation("geoContractor")
+  sessions     AuthSession[]
+  audit        AuditEntry[]
 }
 
 model DefectType {
@@ -75,6 +85,9 @@ model Defect {
   severity       Int?
   area           Float?
   inspectionNote String?
+  inspectedAt    DateTime?
+  priorityFactors Json?
+  isPublic       Boolean @default(false)
   priority       Int?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -263,6 +276,8 @@ model GeoFeature {
   north        Float
   east         Float
   startMeter   Int?
+  traffic      Int?
+  roadWeight   Int?
   contractorId String?
   contractor   User?    @relation("geoContractor", fields: [contractorId], references: [id], onDelete: SetNull)
   editorId     String
@@ -274,4 +289,25 @@ model GeoFeature {
 
   @@index([kind, south, north])
   @@index([kind, west, east])
+}
+
+model AuthSession {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([userId, expiresAt])
+}
+
+model AuditEntry {
+  id        Int      @id @default(autoincrement())
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id])
+  action    String
+  subject   String
+  details   Json
+  createdAt DateTime @default(now())
+
+  @@index([subject, id])
 }

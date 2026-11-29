@@ -5,6 +5,7 @@ import { api, baseUrl, localDate, message, statuses, type NearbyReport, type Rep
 import { ReportRating } from './feedback';
 import { Assignment, shareInspection } from './assignment';
 import { InspectorActions } from './inspector-actions';
+import { InspectionForm, ModerationActions } from './field-actions';
 import { ContractorActions, WorkOrderEditor, WorkOrderHistory } from './work-order';
 import { Badge, Button, Loading, PageView, ui } from './ui';
 
@@ -18,6 +19,8 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   const [loading, setLoading] = useState(true);
   const inspector = session.user.role === 'INSPECTOR';
   const contractor = session.user.role === 'CONTRACTOR';
+  const moderator = session.user.role === 'MODERATOR';
+  const issuer = session.user.role === 'ENGINEER' || session.user.role === 'ADMIN';
 
   async function load() {
     setLoading(true);
@@ -29,7 +32,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   useEffect(() => { void load(); }, [id, session.token]);
   const mayEdit = report && inspector && (!report.inspector || report.inspector.id === session.user.id);
   const revisions = report?.task?.revisions ?? [];
-  const editOrder = mayEdit && (report.status === 'ACCEPTED' || (revisions.length > 0 && ['ASSIGNED', 'IN_PROGRESS'].includes(report.status)));
+  const editOrder = report && issuer && (report.status === 'INSPECTED' || (revisions.length > 0 && ['ASSIGNED', 'IN_PROGRESS'].includes(report.status)));
 
   return <PageView>
     {report && <>
@@ -52,8 +55,11 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         <Text style={ui.body}>{report.inspectionNote}</Text>
         <Text style={ui.muted}>Площадь · {report.area} м². Степень повреждения · {report.severity} из 3.</Text>
         <Text style={ui.body}>Приоритет · {report.priority} баллов</Text>
-        <Text style={ui.muted}>Вес категории + удвоенная степень повреждения.</Text>
-        {inspector && <Button label="Поделиться ведомостью" secondary
+        {report.priorityFactors ? <>
+          <Text style={ui.muted}>Вес дефекта {report.priorityFactors.typeWeight} + риск {report.priorityFactors.severity * 2} + дорога {report.priorityFactors.roadWeight} + трафик {report.priorityFactors.trafficPoints}.</Text>
+          <Text style={ui.muted}>{report.priorityFactors.dailyTraffic == null ? 'Данных о трафике нет.' : `${report.priorityFactors.dailyTraffic} транспортных средств в сутки.`}</Text>
+        </> : <Text style={ui.muted}>Вес категории + удвоенная степень повреждения.</Text>}
+        {(inspector || issuer) && <Button label="Поделиться ведомостью" secondary
           onPress={() => void shareInspection(report).catch(failure => setError(message(failure)))} />}
       </View>}
       {report.task && <View style={ui.card}>
@@ -66,17 +72,20 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
       {report.photos.length > 0 && <View style={ui.card}>
         <Text style={ui.heading}>Фотографии</Text>
         <View style={ui.row}>{report.photos.map((item, index) => <Button key={item.id} secondary
-          label={item.kind === 'BEFORE' ? 'До работ' : `После работ · ${index + 1}`}
+          label={item.kind === 'BEFORE' ? 'До работ' : item.kind === 'INSPECTION' ? 'Осмотр' : `После работ · ${index + 1}`}
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
-      {revisions.length > 0 && <WorkOrderHistory revisions={revisions} />}
+      {moderator && report.status === 'PENDING' && <ModerationActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {revisions.length > 0 && !contractor && <WorkOrderHistory revisions={revisions} />}
       {editOrder && <WorkOrderEditor key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
       {contractor && <ContractorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {revisions.length > 0 && contractor && <WorkOrderHistory revisions={revisions} />}
       {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
         <Assignment key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
-      {inspector && report.status === 'PENDING' && <View style={ui.card}>
+      {moderator && report.status === 'PENDING' && <View style={ui.card}>
         <Text style={ui.heading}>Заявки рядом</Text>
         <Button label="Проверить дубликаты" secondary onPress={() => void api(nearbySchema, `/reports/${id}/nearby`, session.token)
           .then(setNearby).catch(failure => setError(message(failure)))} />
@@ -89,6 +98,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
       {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`} style={ui.card}>
         <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>
         <Text style={ui.body}>{statuses[entry.status]}</Text>
+        {entry.actor && <Text style={ui.muted}>{entry.actor.name}</Text>}
         {entry.note && <Text style={ui.muted}>{entry.note}</Text>}
       </View>)}
     </>}

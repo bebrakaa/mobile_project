@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
-export const statusSchema = z.enum(['PENDING', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
+export const statusSchema = z.enum(['PENDING', 'ACCEPTED', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
 const id = z.int().positive();
 const count = z.int().nonnegative();
 const date = z.iso.datetime();
 const person = z.object({ id: z.string(), name: z.string() });
 const district = z.object({ id: z.string(), name: z.string() });
-export const userSchema = person.extend({ email: z.email(), role: z.enum(['RESIDENT', 'INSPECTOR', 'CONTRACTOR', 'GIS']) });
+export const roleSchema = z.enum(['RESIDENT', 'MODERATOR', 'INSPECTOR', 'ENGINEER', 'CONTRACTOR', 'ANALYST', 'ADMIN', 'GIS', 'ROAD_USER']);
+export const userSchema = person.extend({ email: z.email(), role: roleSchema });
 export const sessionSchema = z.object({ user: userSchema, token: z.string().min(1) });
 export const catalogSchema = z.object({
   types: z.array(z.object({ id: z.string(), label: z.string(), weight: z.int(), rateKopecks: count.optional() })),
@@ -30,8 +31,10 @@ const revision = z.object({
 export const reportDetailSchema = report.extend({
   description: z.string(), severity: z.number().nullable(), area: z.number().nullable(), inspectionNote: z.string().nullable(),
   inspector: person.nullable(),
-  photos: z.array(z.object({ id: z.string(), kind: z.enum(['BEFORE', 'AFTER']) })),
-  history: z.array(z.object({ status: statusSchema, note: z.string().nullable(), createdAt: date })),
+  photos: z.array(z.object({ id: z.string(), kind: z.enum(['BEFORE', 'AFTER', 'INSPECTION']) })),
+  history: z.array(z.object({ status: statusSchema, note: z.string().nullable(), createdAt: date, actor: z.object({ name: z.string() }).optional() })),
+  inspectedAt: date.nullable().optional(), isPublic: z.boolean().optional(),
+  priorityFactors: z.object({ formula: id, typeWeight: count, severity: count, roadWeight: count, dailyTraffic: count.nullable(), trafficPoints: count, total: count }).nullable().optional(),
   rating: ratingSchema.nullable(),
   road: person.nullable().optional(), roadMeter: count.nullable().optional(), asset: person.nullable().optional(),
   zone: person.extend({ contractorId: z.string().nullable().optional() }).nullable().optional(),
@@ -61,10 +64,15 @@ const geometrySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(coordinate)) }),
 ]);
 export const geoFeatureSchema = z.object({ id: z.string(), version: id, kind: z.enum(['ROAD', 'ASSET', 'ZONE']),
-  name: z.string(), category: z.string(), geometry: geometrySchema, startMeter: count.nullable(), contractorId: z.string().nullable(), updatedAt: date });
+  name: z.string(), category: z.string(), geometry: geometrySchema, startMeter: count.nullable(),
+  roadWeight: count.nullable().optional(), traffic: count.nullable().optional(), contractorId: z.string().nullable(), updatedAt: date });
 export const geoPageSchema = z.object({ features: z.array(geoFeatureSchema), limited: z.boolean() });
 const point = z.object({ latitude: z.number(), longitude: z.number() });
 export const inspectionRouteSchema = z.object({ start: point, points: z.array(point.extend({ id, address: z.string(), legMeters: count })), limited: z.boolean() });
+export const accountSchema = userSchema.extend({ blockedAt: date.nullable() });
+export const accountPageSchema = z.object({ accounts: z.array(accountSchema), after: z.string().nullable() });
+export const auditPageSchema = z.object({ rows: z.array(z.object({ id, action: z.string(), subject: z.string(),
+  details: z.record(z.string(), z.unknown()), createdAt: date, actor: z.object({ name: z.string() }) })), before: id.nullable() });
 export const apiErrorSchema = z.object({
   message: z.string(),
   fields: z.array(z.object({ field: z.string() })).optional(),

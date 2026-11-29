@@ -1,6 +1,6 @@
 # Диаграммы Дорожного монитора
 
-Диаграммы отражают сценарии жителя, инспектора и подрядчика. Полный набор требований приведён в [сверке с заданием](./requirements.md).
+Диаграммы отражают основной путь заявки. Полный набор требований приведён в [сверке с заданием](./requirements.md).
 
 ## Диаграмма развёртывания
 
@@ -50,6 +50,8 @@ erDiagram
     Defect ||--o| ReportRating : "имеет оценку автора"
     Task ||--o{ WorkOrderRevision : "сохраняет версии"
     User ||--o{ WorkOrderRevision : "исполняет"
+    User ||--o{ AuthSession : "входит"
+    User ||--o{ AuditEntry : "совершает действие"
     WorkOrderRevision ||--o{ WorkSubmission : "получает протоколы"
     DefectPhoto ||--o| WorkSubmission : "подтверждает результат"
 ```
@@ -63,6 +65,8 @@ flowchart LR
     Resident([Житель])
     Inspector([Инспектор])
     Contractor([Подрядчик])
+    Moderator([Модератор])
+    Engineer([Инженер])
     subgraph system["Дорожный монитор"]
         Register([Зарегистрироваться])
         SignIn([Войти])
@@ -71,13 +75,16 @@ flowchart LR
         Rate([Оценить выполненную работу])
         Check([Проверить и классифицировать заявку])
         Assign([Передать заявку инспектору])
-        Inspect([Зафиксировать осмотр и наряд])
+        Inspect([Зафиксировать осмотр])
+        Issue([Выдать наряд])
         Perform([Принять наряд и отправить протокол])
         Accept([Получить фото результата и принять работу])
         Stats([Открыть сводку])
     end
     Resident --> Register & SignIn & Submit & Track & Rate
-    Inspector --> SignIn & Check & Assign & Inspect & Accept & Stats
+    Moderator --> SignIn & Check
+    Inspector --> SignIn & Assign & Inspect & Accept & Stats
+    Engineer --> SignIn & Issue
     Contractor --> SignIn & Perform
 ```
 
@@ -88,14 +95,16 @@ stateDiagram-v2
     [*] --> Pending
     state "На модерации" as Pending
     state "Принята" as Accepted
+    state "Осмотрена" as Inspected
     state "Назначена подрядчику" as Assigned
     state "Отклонена" as Rejected
     state "В работе" as InProgress
     state "На приёмке" as Review
     state "Выполнена" as Completed
-    Pending --> Accepted: инспектор принял заявку
+    Pending --> Accepted: модератор назначил инспектора
     Pending --> Rejected: указана причина
-    Accepted --> Assigned: осмотр, исполнитель, смета и срок
+    Accepted --> Inspected: инспектор сохранил осмотр с фото
+    Inspected --> Assigned: инженер выдал наряд
     Assigned --> InProgress: подрядчик принял текущую версию
     InProgress --> Assigned: перевыдача наряда
     InProgress --> Review: подрядчик отправил протокол и фото

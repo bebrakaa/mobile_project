@@ -59,7 +59,13 @@ def find(label, *, pattern=False, field=False, clickable=False, scroll=0, timeou
     while time.monotonic() < deadline:
         nodes = ui()
         for node in nodes:
-            if matches(node, label, pattern, field) and node.get("enabled") != "false" and (not clickable or node.get("clickable") == "true"):
+            if not matches(node, label, pattern, field) or node.get("enabled") == "false":
+                continue
+            if clickable and (node.get("clickable") != "true" or not 145 <= center(node)[1] <= 1990):
+                continue
+            if field and not 145 <= center(node)[1] <= 1990:
+                continue
+            if node.get("displayed", "true") != "false":
                 return node
         if swipes < abs(scroll):
             swipe(scroll > 0)
@@ -166,25 +172,32 @@ def run():
     tap(r"(?i)^don.t allow$|^запретить$|^не разрешать$", pattern=True)
     enter("Широта", "56.129000", scroll=3)
     enter("Долгота", "40.407000", scroll=2)
-    tap("Отправить заявку", scroll=3)
-    find("Приложите фото дефекта.", scroll=-1)
+    tap("Отправить заявку", clickable=True, scroll=5)
+    find("Приложите фото дефекта.", scroll=2)
     screenshot("02-validation")
 
     print("03 Submit the draft with a photo from the Android gallery.")
     choose_photo()
     find("Фото дефекта", scroll=1)
-    tap("Отправить заявку", scroll=3)
+    tap("Отправить заявку", clickable=True, scroll=4)
     find(r"^Заявка № \d+$", pattern=True)
     find("На модерации")
     screenshot("03-pending")
     back()
     logout()
 
-    print("04 Process the same report as an inspector.")
+    print("04 Moderate, assign and inspect the report as distinct staff roles.")
+    sign_in("moderator@example.test", "RoadTestModerator2026")
+    find("Очередь модерации")
+    tap(ADDRESS, pattern=True, scroll=3)
+    tap("Дежурный инспектор", clickable=True, scroll=5)
+    tap("Принять заявку", clickable=True, scroll=4)
+    find("Принята", scroll=-5)
+    back()
+    logout()
     sign_in(INSPECTOR, INSPECTOR_PASSWORD)
     find("Очередь заявок")
     tap(ADDRESS, pattern=True, scroll=3)
-    tap("Принять заявку", scroll=5)
     tap("Передать заявку", scroll=5)
     tap("Инспектор 2", scroll=2)
     tap(r"(?i)^передать$", pattern=True)
@@ -196,6 +209,14 @@ def run():
     tap(ADDRESS, pattern=True, scroll=3)
     enter("Результат осмотра", "Pothole confirmed during inspection.", scroll=4)
     enter("Площадь, м²", "0.75", scroll=3)
+    choose_photo()
+    find("Фото осмотра", scroll=2)
+    tap("Сохранить осмотр", clickable=True, scroll=3)
+    find("Осмотрена", scroll=-6)
+    back()
+    logout()
+    sign_in("engineer@example.test", "RoadTestEngineer2026")
+    tap(ADDRESS, pattern=True, scroll=3)
     enter("Задание", "Repair the damaged pavement.", scroll=3)
     tap("Дорожная служба", scroll=3)
     tap("Назначить работы", scroll=3)
@@ -268,11 +289,11 @@ def run():
     screenshot("10-history")
     back()
     tap("Обновления")
-    find("Непрочитанных: 6")
+    find("Непрочитанных: 7")
     tap("Открыть заявку")
     find("Выполнена")
     back()
-    find("Непрочитанных: 5")
+    find("Непрочитанных: 6")
     screenshot("11-updates")
 
     print("08 Add a GIS asset and confirm an existing report links to it.")

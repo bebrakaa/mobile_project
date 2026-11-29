@@ -21,11 +21,17 @@ try {
 
   const { INSPECTOR_EMAIL, INSPECTOR_PASSWORD, INSPECTOR_NAME = 'Дежурный инспектор',
     CONTRACTOR_EMAIL, CONTRACTOR_PASSWORD, CONTRACTOR_NAME = 'Дорожная служба',
-    GIS_EMAIL, GIS_PASSWORD, GIS_NAME = 'ГИС-специалист' } = process.env;
+    GIS_EMAIL, GIS_PASSWORD, GIS_NAME = 'ГИС-специалист',
+    ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME = 'Администратор',
+    MODERATOR_EMAIL, MODERATOR_PASSWORD, MODERATOR_NAME = 'Модератор',
+    ENGINEER_EMAIL, ENGINEER_PASSWORD, ENGINEER_NAME = 'Инженер' } = process.env;
   for (const account of [
     { email: INSPECTOR_EMAIL, password: INSPECTOR_PASSWORD, name: INSPECTOR_NAME, role: 'INSPECTOR' },
     { email: CONTRACTOR_EMAIL, password: CONTRACTOR_PASSWORD, name: CONTRACTOR_NAME, role: 'CONTRACTOR' },
     { email: GIS_EMAIL, password: GIS_PASSWORD, name: GIS_NAME, role: 'GIS' },
+    { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, name: ADMIN_NAME, role: 'ADMIN' },
+    { email: MODERATOR_EMAIL, password: MODERATOR_PASSWORD, name: MODERATOR_NAME, role: 'MODERATOR' },
+    { email: ENGINEER_EMAIL, password: ENGINEER_PASSWORD, name: ENGINEER_NAME, role: 'ENGINEER' },
   ]) {
     if (!account.email && !account.password) continue;
     if (!account.email?.includes('@') || !account.password || account.password.length < 12

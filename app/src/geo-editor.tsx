@@ -38,6 +38,8 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
   const [category, setCategory] = useState(feature?.category ?? '');
   const [coordinates, setCoordinates] = useState(() => coordinatesText(feature));
   const [startMeter, setStartMeter] = useState(String(feature?.startMeter ?? 0));
+  const [roadWeight, setRoadWeight] = useState(String(feature?.roadWeight ?? 1));
+  const [traffic, setTraffic] = useState(feature?.traffic != null ? String(feature.traffic) : '');
   const [contractorId, setContractorId] = useState(feature?.contractorId ?? null);
   const [contractors, setContractors] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -69,7 +71,7 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
       const path = feature ? `/geo/features/${feature.id}` : '/geo/features';
       saved(await api(geoFeatureSchema, path, session.token, feature ? 'PUT' : 'POST', {
         kind, name, category, geometry, version: feature?.version,
-        ...(kind === 'ROAD' ? { startMeter: Number(startMeter) } : {}),
+        ...(kind === 'ROAD' ? { startMeter: Number(startMeter), roadWeight: Number(roadWeight), traffic: traffic.trim() ? Number(traffic) : null } : {}),
         ...(kind === 'ZONE' ? { contractorId } : {}),
       }));
     } catch (failure) { setError(message(failure)); }
@@ -82,7 +84,11 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
       selected={key === kind} disabled={busy} onPress={() => { setKind(key); setCoordinates(''); }} />)}</View>}
     <Field label="Название" value={name} onChangeText={setName} editable={!busy} maxLength={120} />
     <Field label="Категория объекта" value={category} onChangeText={setCategory} editable={!busy} maxLength={80} />
-    {kind === 'ROAD' && <Field label="Начальный метраж участка" value={startMeter} onChangeText={setStartMeter} keyboardType="number-pad" editable={!busy} maxLength={8} />}
+    {kind === 'ROAD' && <>
+      <Field label="Начальный метраж участка" value={startMeter} onChangeText={setStartMeter} keyboardType="number-pad" editable={!busy} maxLength={8} />
+      <Field label="Вес категории дороги, 1–5" value={roadWeight} onChangeText={setRoadWeight} keyboardType="number-pad" editable={!busy} maxLength={1} />
+      <Field label="Транспорт в сутки, если известен" value={traffic} onChangeText={setTraffic} keyboardType="number-pad" editable={!busy} maxLength={7} />
+    </>}
     {kind === 'ZONE' && <>
       <Text style={ui.body}>Ответственная служба</Text>
       <View style={ui.row}>

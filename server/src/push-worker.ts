@@ -3,7 +3,7 @@ import { enqueueOverdue } from './push-events.ts';
 
 const expoApi = 'https://exp.host/--/api/v2/push';
 const labels: Record<Status, string> = {
-  PENDING: 'На модерации', ACCEPTED: 'Принята', ASSIGNED: 'Назначена подрядчику', IN_PROGRESS: 'В работе',
+  PENDING: 'На модерации', ACCEPTED: 'Принята', INSPECTED: 'Осмотрена', ASSIGNED: 'Назначена подрядчику', IN_PROGRESS: 'В работе',
   REVIEW: 'На приёмке', COMPLETED: 'Выполнена', REJECTED: 'Отклонена',
 };
 type ExpoResult = { status: 'ok'; id?: string } | { status: 'error'; details?: { error?: string } };

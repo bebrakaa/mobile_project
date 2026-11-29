@@ -22,7 +22,8 @@ function intersects(a: Coordinate, b: Coordinate, c: Coordinate, d: Coordinate) 
 }
 
 export const geoInput = z.discriminatedUnion('kind', [
-  z.object({ ...common, kind: z.literal('ROAD'), startMeter: z.int().min(0).max(10_000_000), geometry: z.object({ type: z.literal('LineString'), coordinates: line }) }),
+  z.object({ ...common, kind: z.literal('ROAD'), startMeter: z.int().min(0).max(10_000_000), roadWeight: z.int().min(1).max(5).default(1),
+    traffic: z.int().min(0).max(1_000_000).nullable().default(null), geometry: z.object({ type: z.literal('LineString'), coordinates: line }) }),
   z.object({ ...common, kind: z.literal('ASSET'), geometry: z.object({ type: z.literal('Point'), coordinates: coordinate }) }),
   z.object({ ...common, kind: z.literal('ZONE'), contractorId: z.uuid().nullable(), geometry: z.object({ type: z.literal('Polygon'), coordinates: polygon }) }),
 ]).superRefine((feature, context) => {
@@ -85,7 +86,7 @@ function contains(point: Coordinate, ring: Coordinate[]) {
 }
 
 export const geoSelect = { id: true, version: true, kind: true, name: true, category: true, geometry: true, startMeter: true,
-  contractorId: true, updatedAt: true } satisfies Prisma.GeoFeatureSelect;
+  roadWeight: true, traffic: true, contractorId: true, updatedAt: true } satisfies Prisma.GeoFeatureSelect;
 
 export async function matchGeo(db: Prisma.TransactionClient, latitude: number, longitude: number, previous = -1) {
   const dataset = await db.geoDataset.findUnique({ where: { id: 1 } });

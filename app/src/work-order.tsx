@@ -44,11 +44,8 @@ export function WorkOrderEditor(props: WorkProps) {
   const [expanded, setExpanded] = useState(!current);
   const [catalog, setCatalog] = useState<Catalog>();
   const [contractors, setContractors] = useState<{ id: string; name: string }[]>();
-  const [typeId, setTypeId] = useState(report.type.id ?? '');
   const [contractorId, setContractorId] = useState(current?.contractor.id ?? report.zone?.contractorId ?? '');
-  const [area, setArea] = useState(report.area?.toString() ?? '');
-  const [severity, setSeverity] = useState(report.severity ?? 2);
-  const [note, setNote] = useState(report.inspectionNote ?? '');
+  const [area, setArea] = useState((current?.area ?? report.area)?.toString() ?? '');
   const [instruction, setInstruction] = useState(current?.instruction ?? '');
   const [deadline, setDeadline] = useState(() => calendarDate(current ? new Date(current.deadline) : new Date(Date.now() + 604_800_000)));
   const [loadKey, setLoadKey] = useState(0);
@@ -65,7 +62,7 @@ export function WorkOrderEditor(props: WorkProps) {
     return () => { active = false; };
   }, [expanded, loadKey, setError, token]);
 
-  const type = catalog?.types.find(item => item.id === typeId);
+  const type = catalog?.types.find(item => item.id === report.type.id);
   const rate = type?.rateKopecks ?? 0;
   const size = readArea(area);
   const finish = new Date(`${deadline}T23:59:59`);
@@ -74,15 +71,10 @@ export function WorkOrderEditor(props: WorkProps) {
   if (!expanded) return <Button label="Изменить наряд" secondary onPress={() => setExpanded(true)} />;
 
   return <View style={ui.card}>
-    <Text style={ui.heading}>{current ? 'Новая версия наряда' : 'Осмотр и назначение работ'}</Text>
+    <Text style={ui.heading}>{current ? 'Новая версия наряда' : 'Выдача наряда'}</Text>
     {catalog && contractors ? <>
-      <Field label="Результат осмотра" value={note} onChangeText={setNote} multiline maxLength={1500} editable={!disabled} />
-      <Text style={ui.body}>Вид работ</Text>
-      <View style={ui.row}>{catalog.types.map(item => <Choice key={item.id} label={item.label} selected={item.id === typeId} disabled={disabled} onPress={() => setTypeId(item.id)} />)}</View>
+      <Text style={ui.body}>Вид работ · {report.type.label}</Text>
       <Field label="Площадь, м²" keyboardType="decimal-pad" value={area} onChangeText={setArea} editable={!disabled} />
-      <Text style={ui.body}>Степень повреждения</Text>
-      <View style={ui.row}>{[1, 2, 3].map((level, index) => <Choice key={level} label={['Слабая', 'Средняя', 'Сильная'][index]}
-        selected={level === severity} disabled={disabled} onPress={() => setSeverity(level)} />)}</View>
       <Text style={ui.muted}>{rate ? `${currency.format(rate / 100)} за м². ${validArea(size) ? `Смета: ${currency.format(Math.round(size * rate) / 100)}` : ''}` : 'В справочнике отсутствует расценка для этого вида работ.'}</Text>
       <Field label="Задание" value={instruction} onChangeText={setInstruction} multiline maxLength={1000} editable={!disabled} />
       <Field label="Срок, ГГГГ-ММ-ДД" value={deadline} onChangeText={setDeadline} maxLength={10} editable={!disabled} />
@@ -91,8 +83,8 @@ export function WorkOrderEditor(props: WorkProps) {
         disabled={disabled} onPress={() => setContractorId(person.id)} />)}</View>
       {!contractors.length && <Text style={ui.muted}>Добавьте учётную запись подрядчика, чтобы выдать наряд.</Text>}
       <Button label={current ? 'Выдать новую версию' : 'Назначить работы'}
-        disabled={disabled || !contractorId || !rate || !validArea(size) || !validDeadline || note.trim().length < 3 || instruction.trim().length < 3}
-        onPress={() => void work.submit('', 'PUT', { typeId, contractorId, instruction, area: size, deadline: finish.toISOString(), note, severity })} />
+        disabled={disabled || !contractorId || !rate || !validArea(size) || !validDeadline || instruction.trim().length < 3}
+        onPress={() => void work.submit('', 'PUT', { contractorId, instruction, area: size, deadline: finish.toISOString() })} />
     </> : work.error ? <Button label="Повторить загрузку справочников" secondary onPress={() => setLoadKey(loadKey + 1)} /> : <Loading />}
     <WorkFeedback {...work} onRefresh={props.onRefresh} />
   </View>;
