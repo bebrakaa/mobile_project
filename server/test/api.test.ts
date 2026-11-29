@@ -106,6 +106,34 @@ async function submit({ request, resident, input }: Awaited<ReturnType<typeof se
   return response.json();
 }
 
+test('Модерация: радиус дубликатов и отказ с обязательным подтверждением', async t => {
+  const fixture = await setup(t);
+  const { request, resident, inspector, staffSession, input } = fixture;
+  const moderator = await staffSession('MODERATOR');
+  const report = await submit(fixture);
+  async function atDistance(meters: number) {
+    const response = await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID(),
+      latitude: input.latitude + meters * 180 / (6_371_000 * Math.PI) });
+    assert.equal(response.status, 201);
+    return (await response.json()).id;
+  }
+  const within = await atDistance(74.7);
+  await atDistance(75.3);
+  const path = `/reports/${report.id}`;
+  assert.equal((await request(`${path}/nearby`, 'GET', resident)).status, 403);
+  const candidates = await request(`${path}/nearby`, 'GET', moderator);
+  assert.equal(candidates.status, 200);
+  assert.deepEqual(await candidates.json(), [{ id: within, address: input.address, distance: 75 }]);
+  const reject = { status: 'REJECTED', version: 1, note: 'Повтор ранее поданной заявки' };
+  assert.equal((await request(`${path}/status`, 'PATCH', moderator, reject)).status, 422);
+  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { ...reject, confirmed: true })).status, 403);
+  const rejected = await request(`${path}/status`, 'PATCH', moderator, { ...reject, confirmed: true });
+  assert.equal(rejected.status, 200);
+  assert.equal((await rejected.json()).status, 'REJECTED');
+  const residentView = await (await request(path, 'GET', resident)).json();
+  assert.equal(residentView.history[0].note, reject.note);
+});
+
 test('REST: повторная отправка и изоляция данных заявки', async t => {
   const { request, input, resident, other } = await setup(t);
   const attempts = await Promise.all(Array.from({ length: 2 }, () => request('/reports', 'POST', resident, input)));
