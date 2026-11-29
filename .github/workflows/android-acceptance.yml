@@ -53,13 +53,24 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
+      - uses: actions/cache/restore@v5
+        id: acceptance-apk
+        with:
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          key: road-monitor-acceptance-${{ runner.os }}-${{ hashFiles('app/**', '.github/workflows/android-acceptance.yml') }}
       - name: Build emulator APK with embedded JavaScript
+        if: steps.acceptance-apk.outputs.cache-hit != 'true'
         working-directory: app
         run: |
           npm ci
           npx expo prebuild --platform android --no-install
           cd android
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64,arm64-v8a --console=plain
+      - uses: actions/cache/save@v5
+        if: steps.acceptance-apk.outputs.cache-hit != 'true'
+        with:
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          key: ${{ steps.acceptance-apk.outputs.cache-primary-key }}
       - name: Prepare isolated API
         working-directory: server
         run: |
