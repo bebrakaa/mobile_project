@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient, type Role, type Status } from '@prisma/clien
 import type { z } from 'zod';
 import type { reportInput, transitionInput } from './validation.ts';
 import { deadlineState, distanceMeters, transitionProblem } from './workflow.ts';
+import { recordReportChange } from './push-events.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -151,9 +152,7 @@ export async function changeStatus(db: PrismaClient, id: number, inspectorId: st
     if (input.status === 'REVIEW' && input.photo) {
       await tx.defectPhoto.create({ data: { ...input.photo, defectId: id, kind: 'AFTER' } });
     }
-    await tx.statusHistory.create({
-      data: { defectId: id, actorId: inspectorId, status: input.status, note: input.note },
-    });
+    await recordReportChange(tx, { defectId: id, actorId: inspectorId, status: input.status, note: input.note }, true);
   });
 }
 

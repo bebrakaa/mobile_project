@@ -1,8 +1,9 @@
 import { sessionSchema, userSchema } from './src/contracts';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
+import { clearLastNotificationResponse, useLastNotificationResponse } from 'expo-notifications';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +12,7 @@ import { api, ApiError, message, onExpiredSession, type Session } from './src/ap
 import { Dashboard } from './src/dashboard';
 import { ReportDetailScreen } from './src/reports';
 import { NewReport } from './src/new-report';
+import { disablePush, pushAvailable } from './src/push';
 import { Button, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
 type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined };
@@ -63,6 +65,18 @@ function RoadMonitor() {
   const [session, setSession] = useState<Session | null>(null);
   const [boot, setBoot] = useState(true);
   const [error, setError] = useState('');
+  const navigation = useNavigationContainerRef<Routes>();
+  const [ready, setReady] = useState(false);
+  const response = useLastNotificationResponse();
+
+  useEffect(() => {
+    if (!pushAvailable || !session || !ready || !response || !navigation.isReady()) return;
+    const { reportId, userId } = response.notification.request.content.data ?? {};
+    clearLastNotificationResponse();
+    if (userId === session.user.id && typeof reportId === 'number' && Number.isInteger(reportId) && reportId > 0) {
+      navigation.navigate('Report', { id: reportId });
+    }
+  }, [session, ready, response, navigation]);
 
   async function restore() {
     setBoot(true);
@@ -83,14 +97,17 @@ function RoadMonitor() {
 
   useEffect(() => { void restore(); }, []);
 
-  async function logout() {
+  async function logout(unregister = true) {
+    if (unregister && session && pushAvailable) await disablePush(session);
     await SecureStore.deleteItemAsync(tokenKey);
+    if (pushAvailable) clearLastNotificationResponse();
+    setReady(false);
     setSession(null);
     setError('');
   }
 
   useEffect(() => onExpiredSession(token => {
-    if (session?.token === token) void logout().catch(failure => setError(message(failure)));
+    if (session?.token === token) void logout(false).catch(failure => setError(message(failure)));
   }), [session?.token]);
 
   if (boot) return <PageView full><Loading /></PageView>;
@@ -105,7 +122,7 @@ function RoadMonitor() {
   }} />;
 
   const resident = session.user.role === 'RESIDENT';
-  return <NavigationContainer>
+  return <NavigationContainer ref={navigation} onReady={() => setReady(true)}>
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink, headerShadowVisible: false }}>
       <Stack.Screen name="Home" options={{ title: 'Дорожный монитор' }}>
         {({ navigation }) => <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}

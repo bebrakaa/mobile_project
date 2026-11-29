@@ -41,6 +41,8 @@ model User {
   history      StatusHistory[]
   workOrders   WorkOrderRevision[] @relation("contractor")
   workIssued   WorkOrderRevision[] @relation("issuer")
+  pushDevices  PushDevice[]
+  pushEvents   PushEvent[]
 }
 
 model DefectType {
@@ -85,6 +87,7 @@ model Defect {
   history        StatusHistory[]
   task           Task?
   rating         ReportRating?
+  pushEvents     PushEvent[]
 
   @@unique([authorId, requestKey])
   @@index([status, id])
@@ -132,6 +135,7 @@ model Task {
   instruction String
   deadline    DateTime
   completedAt DateTime?
+  escalatedDeadline DateTime?
   contractorId String?
   contractor   User? @relation(fields: [contractorId], references: [id])
   revisions   WorkOrderRevision[]
@@ -172,4 +176,55 @@ model WorkSubmission {
   submittedAt DateTime @default(now())
 
   @@index([revisionId, id])
+}
+
+enum PushKind {
+  REPORT_STATUS
+  SLA_OVERDUE
+}
+
+model PushDevice {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  updatedAt DateTime @updatedAt
+  revokedAt DateTime?
+  deliveries PushDelivery[]
+
+  @@index([userId])
+}
+
+model PushEvent {
+  id          Int      @id @default(autoincrement())
+  key         String
+  kind        PushKind
+  status      Status?
+  createdAt   DateTime @default(now())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defectId    Int
+  defect      Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  deliveries  PushDelivery[]
+
+  @@unique([key, userId])
+  @@index([defectId])
+}
+
+model PushDelivery {
+  id         Int       @id @default(autoincrement())
+  eventId    Int
+  event      PushEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  deviceId   String
+  device     PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  attempts   Int       @default(0)
+  nextAt     DateTime  @default(now())
+  leaseUntil DateTime?
+  ticket     String?
+  handedAt   DateTime?
+  finishedAt DateTime?
+  failure    String?
+
+  @@unique([eventId, deviceId])
+  @@index([finishedAt, nextAt, id])
 }

@@ -13,6 +13,7 @@
     },
     "plugins": [
       "expo-secure-store",
+      ["expo-notifications", { "defaultChannel": "road-updates" }],
       ["expo-image-picker", { "microphonePermission": false }],
       ["expo-build-properties", { "android": { "usesCleartextTraffic": false } }]
     ]

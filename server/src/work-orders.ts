@@ -3,14 +3,15 @@ import type { z } from 'zod';
 import { HttpError, visibleTo, type Viewer } from './reports.ts';
 import type { workOrderInput, workResultInput } from './validation.ts';
 import { priorityScore } from './workflow.ts';
+import { recordReportChange } from './push-events.ts';
 
 const stale = () => new HttpError(409, 'Заявка уже изменена. Откройте актуальную карточку.');
 
 async function advance(tx: Prisma.TransactionClient, id: number, version: number, actorId: string,
-  status: Status, note: string, fields: Prisma.DefectUncheckedUpdateManyInput = {}) {
+  status: Status, note: string, fields: Prisma.DefectUncheckedUpdateManyInput = {}, statusChanged = true) {
   const { count } = await tx.defect.updateMany({ where: { id, version }, data: { ...fields, status, version: { increment: 1 } } });
   if (!count) throw stale();
-  await tx.statusHistory.create({ data: { defectId: id, actorId, status, note } });
+  await recordReportChange(tx, { defectId: id, actorId, status, note }, statusChanged);
 }
 
 export async function issueOrder(db: PrismaClient, id: number, inspector: Viewer, input: z.output<typeof workOrderInput>) {
@@ -40,7 +41,7 @@ export async function issueOrder(db: PrismaClient, id: number, inspector: Viewer
     const number = (previous?.number ?? 0) + 1;
     await advance(tx, id, input.version, inspector.id, 'ASSIGNED', `Наряд, версия ${number} · ${contractor.name}`, {
       severity, area: input.area, inspectionNote: input.note, typeId: type.id, priority: priorityScore(type.weight, severity),
-    });
+    }, row.status !== 'ASSIGNED');
     const taskFields = { contractorId: input.contractorId, instruction: input.instruction, deadline: input.deadline };
     const task = await tx.task.upsert({ where: { defectId: id }, create: { defectId: id, ...taskFields }, update: taskFields });
     await tx.workOrderRevision.create({ data: {
