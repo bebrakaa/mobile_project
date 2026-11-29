@@ -72,6 +72,8 @@ try {
     $env:MODERATOR_PASSWORD = 'RoadTestModerator2026'
     $env:ENGINEER_EMAIL = 'engineer@example.test'
     $env:ENGINEER_PASSWORD = 'RoadTestEngineer2026'
+    $env:ANALYST_EMAIL = 'analyst@example.test'
+    $env:ANALYST_PASSWORD = 'RoadTestAnalyst2026'
     npm.cmd run seed
     Confirm-ExitCode $LASTEXITCODE 'Не удалось создать тестовые служебные аккаунты'
     npm.cmd start

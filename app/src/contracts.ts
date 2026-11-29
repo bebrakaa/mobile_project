@@ -9,8 +9,9 @@ const district = z.object({ id: z.string(), name: z.string() });
 export const roleSchema = z.enum(['RESIDENT', 'MODERATOR', 'INSPECTOR', 'ENGINEER', 'CONTRACTOR', 'ANALYST', 'ADMIN', 'GIS', 'ROAD_USER']);
 export const userSchema = person.extend({ email: z.email(), role: roleSchema });
 export const sessionSchema = z.object({ user: userSchema, token: z.string().min(1) });
+export const defectTypeSchema = z.object({ id: z.string(), label: z.string(), weight: z.int(), rateKopecks: count.optional() });
 export const catalogSchema = z.object({
-  types: z.array(z.object({ id: z.string(), label: z.string(), weight: z.int(), rateKopecks: count.optional() })),
+  types: z.array(defectTypeSchema),
   districts: z.array(district),
 });
 const mapReport = z.object({
@@ -63,12 +64,30 @@ const geometrySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('Point'), coordinates: coordinate }),
   z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(coordinate)) }),
 ]);
+const wearFactors = z.object({ installedYear: count, material: z.enum(['STEEL', 'ALUMINUM', 'COMPOSITE']), freezeDays: count, dailyTraffic: count });
 export const geoFeatureSchema = z.object({ id: z.string(), version: id, kind: z.enum(['ROAD', 'ASSET', 'ZONE']),
   name: z.string(), category: z.string(), geometry: geometrySchema, startMeter: count.nullable(),
-  roadWeight: count.nullable().optional(), traffic: count.nullable().optional(), contractorId: z.string().nullable(), updatedAt: date });
+  roadWeight: count.nullable().optional(), traffic: count.nullable().optional(), wearFactors: wearFactors.nullable().optional(),
+  contractorId: z.string().nullable(), updatedAt: date });
 export const geoPageSchema = z.object({ features: z.array(geoFeatureSchema), limited: z.boolean() });
 const point = z.object({ latitude: z.number(), longitude: z.number() });
 export const inspectionRouteSchema = z.object({ start: point, points: z.array(point.extend({ id, address: z.string(), legMeters: count })), limited: z.boolean() });
+const voteSchema = z.object({ votes: count, voted: z.boolean() });
+export const publicMapSchema = z.object({ points: z.array(mapReport.extend(voteSchema.shape)), limited: z.boolean() });
+export const publicVoteSchema = voteSchema;
+export const analyticsSchema = z.object({
+  reports: count, meanDecisionMinutes: z.number().nullable(), scheduled: count, closed: count, onTime: count, overdue: count,
+  plannedKopecks: z.string().regex(/^\d+$/), acceptedKopecks: z.string().regex(/^\d+$/), districts: z.array(district),
+  ranking: z.array(z.object({ name: z.string(), closed: count, rated: count, onTime: count,
+    quality: z.number().nullable(), plannedKopecks: z.string().regex(/^\d+$/), score: count.nullable() })),
+  heat: z.array(point.extend({ count })), heatLimited: z.boolean(),
+});
+export const registryPageSchema = z.object({ before: id.nullable(), rows: z.array(z.object({ id, status: statusSchema, priority: z.number().nullable(),
+  createdAt: date, type: z.object({ label: z.string() }), district: z.object({ name: z.string() }).nullable(),
+  deadlineState: z.enum(['ON_TIME', 'DUE_SOON', 'OVERDUE', 'DONE', 'LATE']).nullable(),
+})) });
+export const wearReportSchema = z.object({ items: z.array(z.object({ id: z.string(), name: z.string(), factors: wearFactors,
+  age: count, score: count })), limited: z.boolean() });
 export const accountSchema = userSchema.extend({ blockedAt: date.nullable() });
 export const accountPageSchema = z.object({ accounts: z.array(accountSchema), after: z.string().nullable() });
 export const auditPageSchema = z.object({ rows: z.array(z.object({ id, action: z.string(), subject: z.string(),
@@ -92,4 +111,10 @@ export type ReportUpdate = UpdatesPage['items'][number];
 export type NearbyReport = z.infer<typeof nearbySchema>[number];
 export type GeoFeature = z.infer<typeof geoFeatureSchema>;
 export type InspectionRoute = z.infer<typeof inspectionRouteSchema>;
+export type WearFactors = z.infer<typeof wearFactors>;
+export type PublicMapData = z.infer<typeof publicMapSchema>;
+export type AnalyticsData = z.infer<typeof analyticsSchema>;
+export type HeatCell = AnalyticsData['heat'][number];
+export type WearData = z.infer<typeof wearReportSchema>;
+export type RegistryPage = z.infer<typeof registryPageSchema>;
 export type Stats = z.infer<typeof statsSchema>;

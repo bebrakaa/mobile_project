@@ -66,5 +66,17 @@ export function createAdministration(db: PrismaClient) {
       orderBy: { id: 'desc' }, take: 31 });
     res.json({ rows: rows.slice(0, 30), before: rows.length > 30 ? rows[29].id : null });
   });
+  router.put('/catalog/:id', async (req, res) => {
+    const actor: Viewer = res.locals.user;
+    const id = z.string().max(60).regex(/^[a-z][a-z0-9-]*$/).parse(req.params.id);
+    const input = z.object({ label: z.string().trim().min(2).max(80), weight: z.int().min(1).max(20),
+      rateKopecks: z.int().min(1).max(100_000_000) }).parse(req.body);
+    const entry = await db.$transaction(async tx => {
+      const type = await tx.defectType.upsert({ where: { id }, create: { id, ...input }, update: input });
+      await appendAudit(tx, actor.id, 'CATALOG_SAVED', `catalog:${id}`, input);
+      return type;
+    });
+    res.json(entry);
+  });
   return router;
 }

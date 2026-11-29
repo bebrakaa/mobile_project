@@ -2,15 +2,15 @@ import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { type MapReport, type Point } from './api';
-import type { GeoFeature, InspectionRoute } from './contracts';
+import type { GeoFeature, HeatCell, InspectionRoute } from './contracts';
 import { ui } from './ui';
 
 const city = { latitude: 56.129, longitude: 40.407 };
 const tileUrl = process.env.EXPO_PUBLIC_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const tileAttribution = process.env.EXPO_PUBLIC_TILE_ATTRIBUTION || '© OpenStreetMap contributors';
 
-function mapHtml(center: Point, points: MapReport[], picking: boolean, selected: Point | null, layers: GeoFeature[], route?: InspectionRoute, location?: Point) {
-  const config = JSON.stringify({ center, points, picking, selected, tileUrl, tileAttribution, layers, route, location }).replace(/</g, '\\u003c');
+function mapHtml(center: Point, points: MapReport[], picking: boolean, selected: Point | null, layers: GeoFeature[], heat: HeatCell[], route?: InspectionRoute, location?: Point) {
+  const config = JSON.stringify({ center, points, picking, selected, tileUrl, tileAttribution, layers, heat, route, location }).replace(/</g, '\\u003c');
   return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <style>html,body,#map{height:100%;margin:0}body{font:15px system-ui;background:#ede9df}#map{display:grid;place-items:center}</style>
@@ -35,6 +35,12 @@ function mapHtml(center: Point, points: MapReport[], picking: boolean, selected:
         title.textContent = feature.name + ' · ' + feature.category;
         layer.bindTooltip(title).addTo(map);
       });
+      data.heat.forEach(cell => {
+        const color = cell.count >= 10 ? '#a6271d' : cell.count >= 4 ? '#bf5914' : '#c98625';
+        const circle = L.circle([cell.latitude, cell.longitude], { radius: 220, color, weight: 1, fillOpacity: Math.min(.76, .22 + .06 * cell.count) }).addTo(map);
+        circle.bindTooltip(cell.count + ' деф.');
+      });
+      if (data.heat.length > 1) map.fitBounds(data.heat.map(cell => [cell.latitude, cell.longitude]), { padding: [24,24], maxZoom: 15 });
       const marker = (point, color) => L.circleMarker([point.latitude, point.longitude], {
         radius: 9, color: 'white', weight: 2, fillColor: color, fillOpacity: 1,
       }).addTo(map);
@@ -62,16 +68,16 @@ function mapHtml(center: Point, points: MapReport[], picking: boolean, selected:
   </script></html>`;
 }
 
-export function ReportMap({ initial, reports, onPick, onOpen, layers, route, location }: {
+export function ReportMap({ initial, reports, onPick, onOpen, layers, route, location, heat }: {
   initial?: Point | null; reports?: MapReport[]; onPick?: (point: Point) => void; onOpen?: (id: number) => void;
-  layers?: GeoFeature[]; route?: InspectionRoute; location?: Point;
+  layers?: GeoFeature[]; route?: InspectionRoute; location?: Point; heat?: HeatCell[];
 }) {
   const [failed, setFailed] = useState(false);
   const picking = Boolean(onPick);
   const source = useMemo(() => ({
-    html: mapHtml(initial ?? location ?? route?.start ?? reports?.[0] ?? city, reports ?? [], picking, picking ? initial ?? null : null, layers ?? [], route, location),
+    html: mapHtml(initial ?? location ?? route?.start ?? reports?.[0] ?? heat?.[0] ?? city, reports ?? [], picking, picking ? initial ?? null : null, layers ?? [], heat ?? [], route, location),
     baseUrl: 'https://bebrakaa.github.io/mobile_project/',
-  }), [initial, reports, picking, layers, route, location]);
+  }), [initial, reports, picking, layers, route, location, heat]);
   return <View style={[ui.card, { padding: 0, overflow: 'hidden', height: picking ? 230 : 370 }]}>
     {failed ? <Text style={[ui.muted, { padding: 12 }]}>Карта недоступна. Проверьте подключение.</Text> :
       <WebView source={source} applicationNameForUserAgent="RoadMonitor/1.0 (+https://bebrakaa.github.io/mobile_project/)"

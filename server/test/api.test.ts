@@ -15,7 +15,7 @@ async function setup(t: TestContext) {
   const db = new PrismaClient({ datasourceUrl: url });
   t.after(() => db.$disconnect());
   const testId = randomUUID();
-  const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2, rateKopecks: 145_000 } });
+  const type = await db.defectType.create({ data: { id: `test-${testId}`, label: 'Тестовое покрытие', weight: 2, rateKopecks: 145_000 } });
   const district = await db.district.create({ data: { id: testId, name: 'Тестовый район' } });
   const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor', 'gis', 'moderator', 'engineer', 'admin', 'analyst', 'road-user'].map(name => `${name}-${testId}@example.test`);
   t.after(async () => {
@@ -410,4 +410,79 @@ test('Доступ: блокировка отзывает все сеансы, �
   assert.equal((await request('/admin/audit', 'GET', resident)).status, 403);
   assert.equal((await request('/me', 'GET', other)).status, 200);
   assert.equal(await db.authSession.count({ where: { userId: account.id } }), 1);
+});
+
+test('Карта и аналитика: публичная проекция, единственный голос и показатели по территории', async t => {
+  const fixture = await setup(t);
+  const { request, resident, inspector, contractorSession, staffSession, moderate, inspect, input, photo, district, password, emails } = fixture;
+  const moderator = await staffSession('MODERATOR');
+  const engineer = await staffSession('ENGINEER');
+  const analyst = await staffSession('ANALYST');
+  const gis = await staffSession('GIS');
+  const admin = await staffSession('ADMIN');
+  const performer = await contractorSession(0);
+  const driverMail = `driver-${randomUUID()}@example.test`;
+  emails.push(driverMail);
+  const registration = await request('/auth/register', 'POST', undefined, { name: 'Водитель', email: driverMail, password, profile: 'road-user' });
+  assert.equal(registration.status, 201);
+  const publicUser = await registration.json();
+  assert.equal(publicUser.user.role, 'ROAD_USER');
+  const driver = publicUser.token as string;
+  assert.equal((await request('/reports', 'POST', driver, input)).status, 403);
+  const report = await submit(fixture);
+  const privateReport = await (await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID() })).json();
+  assert.equal((await moderate(report.id, 1, moderator, { publish: true })).status, 200);
+  const publicMap = await (await request('/public/map', 'GET', driver)).json();
+  assert.deepEqual(publicMap.points.map((item: { id: number }) => item.id), [report.id]);
+  const item = publicMap.points[0];
+  assert.deepEqual(Object.keys(item).sort(), ['id', 'latitude', 'longitude', 'status', 'type', 'voted', 'votes']);
+  const vote = (id: number, token = driver) => request(`/public/reports/${id}/vote`, 'POST', token);
+  assert.equal((await vote(privateReport.id)).status, 404);
+  assert.equal((await vote(report.id, inspector)).status, 403);
+  const duplicateVotes = await Promise.all([vote(report.id), vote(report.id)]);
+  for (const response of duplicateVotes) assert.deepEqual(await response.json(), { votes: 1, voted: true });
+  assert.deepEqual(await (await vote(report.id, resident)).json(), { votes: 2, voted: true });
+  assert.equal((await request(`/reports/${report.id}`, 'GET', driver)).status, 404);
+
+  const path = `/reports/${report.id}`;
+  assert.equal((await inspect(report.id, 2)).status, 200);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, { version: 3, contractorId: performer.id, area: 2,
+    instruction: 'Устранить выбоину', deadline: new Date(Date.now() + 86_400_000).toISOString() })).status, 200);
+  assert.equal((await request(`${path}/work/accept`, 'POST', performer.token, { version: 4 })).status, 200);
+  assert.equal((await request(`${path}/work/result`, 'POST', performer.token, { version: 5, area: 1.9, note: 'Покрытие восстановлено', photo })).status, 200);
+  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'COMPLETED', version: 6, confirmed: true })).status, 200);
+  assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 4 })).status, 200);
+  assert.equal((await vote(report.id)).status, 422);
+  const catalogUpdate = { label: 'Тестовое покрытие', weight: 5, rateKopecks: 180_000 };
+  assert.equal((await request(`/admin/catalog/${input.typeId}`, 'PUT', analyst, catalogUpdate)).status, 403);
+  assert.equal((await request(`/admin/catalog/${input.typeId}`, 'PUT', admin, catalogUpdate)).status, 200);
+  const catalog = await (await request('/catalog', 'GET', engineer)).json();
+  assert.equal(catalog.types.find((type: { id: string }) => type.id === input.typeId).rateKopecks, 180_000);
+  const endpoint = `/analytics/summary?district=${district.id}&days=30`;
+  assert.equal((await request(endpoint, 'GET', resident)).status, 403);
+  assert.equal((await request(endpoint, 'GET', inspector)).status, 403);
+  const result = await request(endpoint, 'GET', analyst);
+  assert.equal(result.status, 200);
+  const summary = await result.json();
+  assert.equal(summary.reports, 2);
+  assert.equal(summary.scheduled, 1);
+  assert.equal(summary.closed, 1);
+  assert.equal(summary.onTime, 1);
+  assert.equal(summary.acceptedKopecks, '290000');
+  assert.equal(summary.plannedKopecks, '290000');
+  assert.equal(summary.ranking[0].score, 92);
+  assert.deepEqual(summary.heat.map((cell: { count: number }) => cell.count), [1]);
+  const registry = await (await request(`/analytics/registry?district=${district.id}&status=COMPLETED`, 'GET', analyst)).json();
+  assert.equal(registry.rows.length, 1);
+  assert.equal(registry.rows[0].id, report.id);
+  assert.equal(registry.rows[0].priority, 8);
+  assert.equal(registry.rows[0].address, undefined);
+  assert.equal(registry.rows[0].deadlineState, 'DONE');
+  assert.equal((await (await request('/analytics/summary?district=unassigned', 'GET', analyst)).json()).reports, 0);
+  const wearFactors = { installedYear: new Date().getUTCFullYear() - 10, material: 'STEEL', freezeDays: 100, dailyTraffic: 18_000 };
+  assert.equal((await request('/geo/features', 'POST', gis, { name: 'Тестовый знак', category: 'Знаки', kind: 'ASSET', wearFactors,
+    geometry: { type: 'Point', coordinates: [40.4, 56.12] } })).status, 201);
+  const forecast = await (await request('/analytics/wear', 'GET', analyst)).json();
+  assert.deepEqual(forecast.items.map((row: { score: number; age: number }) => [row.score, row.age]), [[98, 10]]);
+  assert.deepEqual(forecast.items[0].factors, wearFactors);
 });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, message, type Point, type Session } from './api';
-import { geoFeatureSchema, geoPageSchema, inspectorsSchema, type GeoFeature } from './contracts';
+import { geoFeatureSchema, geoPageSchema, inspectorsSchema, type GeoFeature, type WearFactors } from './contracts';
 import { layerLabels } from './inspection-map';
 import { ReportMap } from './map';
 import { Button, Choice, Field, Loading, PageView, ui } from './ui';
@@ -9,6 +9,7 @@ import { Button, Choice, Field, Loading, PageView, ui } from './ui';
 const geometryNames = { ROAD: 'Участок дороги', ASSET: 'Дорожный объект', ZONE: 'Зона обслуживания' };
 const kinds = Object.keys(geometryNames) as GeoFeature['kind'][];
 const coordinatePair = /^(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)$/;
+export const materials = { STEEL: 'Сталь', ALUMINUM: 'Алюминий', COMPOSITE: 'Композит' };
 
 function coordinatesText(feature?: GeoFeature) {
   const geometry = feature?.geometry;
@@ -40,6 +41,11 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
   const [startMeter, setStartMeter] = useState(String(feature?.startMeter ?? 0));
   const [roadWeight, setRoadWeight] = useState(String(feature?.roadWeight ?? 1));
   const [traffic, setTraffic] = useState(feature?.traffic != null ? String(feature.traffic) : '');
+  const [wearEnabled, setWearEnabled] = useState(!!feature?.wearFactors);
+  const [installedYear, setInstalledYear] = useState(feature?.wearFactors ? String(feature.wearFactors.installedYear) : '');
+  const [material, setMaterial] = useState<WearFactors['material']>(feature?.wearFactors?.material ?? 'STEEL');
+  const [freezeDays, setFreezeDays] = useState(feature?.wearFactors ? String(feature.wearFactors.freezeDays) : '');
+  const [wearTraffic, setWearTraffic] = useState(feature?.wearFactors ? String(feature.wearFactors.dailyTraffic) : '');
   const [contractorId, setContractorId] = useState(feature?.contractorId ?? null);
   const [contractors, setContractors] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -72,6 +78,7 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
       saved(await api(geoFeatureSchema, path, session.token, feature ? 'PUT' : 'POST', {
         kind, name, category, geometry, version: feature?.version,
         ...(kind === 'ROAD' ? { startMeter: Number(startMeter), roadWeight: Number(roadWeight), traffic: traffic.trim() ? Number(traffic) : null } : {}),
+        ...(kind === 'ASSET' ? { wearFactors: wearEnabled ? { installedYear: Number(installedYear), material, freezeDays: Number(freezeDays), dailyTraffic: Number(wearTraffic) } : null } : {}),
         ...(kind === 'ZONE' ? { contractorId } : {}),
       }));
     } catch (failure) { setError(message(failure)); }
@@ -96,13 +103,24 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
         {contractors.map(person => <Choice key={person.id} label={person.name} selected={contractorId === person.id} disabled={busy} onPress={() => setContractorId(person.id)} />)}
       </View>
     </>}
+    {kind === 'ASSET' && <>
+      <Choice label="Знак · учитывать износ" selected={wearEnabled} disabled={busy} onPress={() => setWearEnabled(!wearEnabled)} />
+      {wearEnabled && <>
+        <Field label="Год установки" value={installedYear} onChangeText={setInstalledYear} keyboardType="number-pad" maxLength={4} editable={!busy} />
+        <View style={ui.row}>{(Object.keys(materials) as WearFactors['material'][]).map(key => <Choice key={key} label={materials[key]}
+          selected={key === material} disabled={busy} onPress={() => setMaterial(key)} />)}</View>
+        <Field label="Дни с заморозками в год" value={freezeDays} onChangeText={setFreezeDays} keyboardType="number-pad" maxLength={3} editable={!busy} />
+        <Field label="Транспорт в сутки" value={wearTraffic} onChangeText={setWearTraffic} keyboardType="number-pad" maxLength={7} editable={!busy} />
+      </>}
+    </>}
     <Field label="Координаты · долгота широта" value={coordinates} onChangeText={setCoordinates} editable={!busy} multiline maxLength={15_000} />
     <Text style={ui.muted}>Для участка и зоны укажите вершины в порядке обхода, по одной на строку.</Text>
     <Button label={map ? 'Скрыть карту' : 'Добавить точки с карты'} secondary disabled={busy} onPress={() => setMap(!map)} />
     {map && <ReportMap initial={mapCenter} onPick={pick} />}
     {busy && <Loading />}
     {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
-    <Button label="Сохранить объект" disabled={busy || name.trim().length < 2 || category.trim().length < 2 || !coordinates.trim()} onPress={() => void submit()} />
+    <Button label="Сохранить объект" disabled={busy || name.trim().length < 2 || category.trim().length < 2 || !coordinates.trim()
+      || (kind === 'ASSET' && wearEnabled && (!installedYear || !freezeDays || !wearTraffic))} onPress={() => void submit()} />
     <Button label="Закрыть форму" secondary disabled={busy} onPress={close} />
   </View>;
 }

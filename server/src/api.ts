@@ -12,6 +12,8 @@ import { issueOrder, performOrder } from './work-orders.ts';
 import { bounds, geoInput, geoSelect, inspectionRoute } from './geo.ts';
 import { createAdministration } from './administration.ts';
 import { appendAudit } from './audit.ts';
+import { createPublicMap } from './public-map.ts';
+import { createAnalytics } from './analytics.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
@@ -44,10 +46,10 @@ export function createApi(db: PrismaClient, secret: string) {
 
   auth.use(authLimit, express.json({ limit: '8kb' }));
   auth.post('/register', async (req, res) => {
-    const { password, ...fields } = registerInput.parse(req.body);
+    const { password, profile, ...fields } = registerInput.extend({ profile: z.enum(['resident', 'road-user']).default('resident') }).parse(req.body);
     try {
       const user = await db.user.create({
-        data: { ...fields, passwordHash: await bcrypt.hash(password, 12) }, select: publicUser,
+        data: { ...fields, role: profile === 'road-user' ? 'ROAD_USER' : 'RESIDENT', passwordHash: await bcrypt.hash(password, 12) }, select: publicUser,
       });
       res.status(201).json(await session(user));
     } catch (error) {
@@ -90,6 +92,8 @@ export function createApi(db: PrismaClient, secret: string) {
     next();
   });
   api.use('/admin', createAdministration(db));
+  api.use('/public', createPublicMap(db));
+  api.use('/analytics', createAnalytics(db));
   api.post('/logout', async (_req, res) => {
     await db.authSession.deleteMany({ where: { id: res.locals.sessionId, userId: res.locals.user.id } });
     res.sendStatus(204);
@@ -167,7 +171,10 @@ export function createApi(db: PrismaClient, secret: string) {
     const { west, south, east, north } = viewport.parse(req.query);
     const rows = await db.geoFeature.findMany({ where: { west: { lte: east }, east: { gte: west }, south: { lte: north }, north: { gte: south } },
       select: geoSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 251 });
-    const features = rows.slice(0, 250).map(({ contractorId, ...row }) => ({ ...row, contractorId: res.locals.user.role === 'GIS' ? contractorId : null }));
+    const managed = res.locals.user.role === 'GIS';
+    const features = rows.slice(0, 250).map(({ contractorId, wearFactors, ...row }) => ({ ...row,
+      contractorId: managed ? contractorId : null, wearFactors: managed ? wearFactors : null,
+    }));
     res.json({ features, limited: rows.length > 250 });
   });
   const geoJson = express.json({ limit: '64kb' });
@@ -185,7 +192,8 @@ export function createApi(db: PrismaClient, secret: string) {
     const contractorId = input.kind === 'ZONE' ? input.contractorId : null;
     const data = { kind: input.kind, name: input.name, category: input.category, geometry: input.geometry,
       ...bounds(input.geometry), contractorId, startMeter: input.kind === 'ROAD' ? input.startMeter : null,
-      roadWeight: input.kind === 'ROAD' ? input.roadWeight : null, traffic: input.kind === 'ROAD' ? input.traffic : null, editorId };
+      roadWeight: input.kind === 'ROAD' ? input.roadWeight : null, traffic: input.kind === 'ROAD' ? input.traffic : null,
+      wearFactors: input.kind === 'ASSET' && input.wearFactors ? input.wearFactors : Prisma.DbNull, editorId };
     return db.$transaction(async tx => {
       if (contractorId && !await tx.user.findFirst({ where: { id: contractorId, role: 'CONTRACTOR' }, select: { id: true } })) {
         throw new HttpError(422, 'Выберите подрядчика из справочника.');

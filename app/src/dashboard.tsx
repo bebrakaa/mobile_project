@@ -8,6 +8,8 @@ import { UpdateCard } from './feedback';
 import { InspectionMap } from './inspection-map';
 import { Statistics, type StatsPeriod } from './statistics';
 import { pushAvailable, PushSettings } from './push';
+import { PublicMap } from './public-map';
+import { Analytics } from './analytics';
 import { Badge, Button, Choice, color, Loading, PageView, PrivacyLink, ui } from './ui';
 
 function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) {
@@ -22,12 +24,13 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
   </Pressable>;
 }
 
-type Section = 'list' | 'map' | 'updates' | 'profile';
+type Section = 'list' | 'map' | 'updates' | 'profile' | 'analytics';
 export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin }: {
   session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>; onAdmin: () => void;
 }) {
   const role = session.user.role;
-  const [section, setSection] = useState<Section>(role === 'ANALYST' ? 'profile' : role === 'ROAD_USER' ? 'map' : 'list');
+  const [section, setSection] = useState<Section>(role === 'ANALYST' ? 'analytics' : role === 'ROAD_USER' ? 'map' : 'list');
+  const [publicMode, setPublicMode] = useState(role === 'ROAD_USER');
   const [filter, setFilter] = useState<Status | ''>(role === 'MODERATOR' ? 'PENDING' : role === 'ENGINEER' ? 'INSPECTED' : '');
   const [scope, setScope] = useState<'' | 'mine' | 'overdue'>('');
   const [page, setPage] = useState<Page>();
@@ -41,7 +44,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
   const inspector = role === 'INSPECTOR';
   const contractor = role === 'CONTRACTOR';
   const resident = role === 'RESIDENT';
-  const hasStats = inspector || role === 'ANALYST' || role === 'ADMIN';
+  const hasStats = inspector;
   const revision = useRef(0);
   const parameters = [filter && `status=${filter}`, scope && `scope=${scope}`].filter(Boolean).join('&');
   const query = parameters ? `/reports?${parameters}` : '/reports';
@@ -57,19 +60,19 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
       if (section === 'list') {
         const data = await api(pageSchema, query, session.token);
         if (current()) setPage(data);
-      } else if (section === 'map') {
+      } else if (section === 'map' && !publicMode) {
         const data = await api(mapSchema, '/map', session.token);
         if (current()) setPoints(data);
       } else if (section === 'updates') {
         const data = await api(updatesSchema, '/updates', session.token);
         if (current()) setUpdates(data);
-      } else if (hasStats) {
+      } else if (section === 'profile' && hasStats) {
         const data = await api(statsSchema, statsPath, session.token);
         if (current()) setStats({ query: statsPath, data });
       }
     } catch (failure) { if (current()) setError(message(failure)); }
     finally { if (current()) setBusy(false); }
-  }, [section, query, session.token, hasStats, statsPath]);
+  }, [section, query, session.token, hasStats, statsPath, publicMode]);
 
   useFocusEffect(useCallback(() => {
     const signal = { active: true };
@@ -110,6 +113,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
   if (role !== 'ANALYST' && role !== 'ROAD_USER') tabs.push(['list', contractor ? 'Наряды' : resident ? 'Заявки' : 'Очередь']);
   if (role !== 'ANALYST') tabs.push(['map', 'Карта']);
   if (resident) tabs.push(['updates', 'Обновления']);
+  if (role === 'ANALYST' || role === 'ADMIN') tabs.push(['analytics', 'Аналитика']);
   tabs.push(['profile', 'Профиль']);
   return <View style={ui.page}>
     <PageView>
@@ -135,9 +139,15 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
       </>}
       {section === 'map' && <>
         <Text style={ui.title}>Карта заявок</Text>
-        <Text style={ui.muted}>{inspector ? 'Последние 200 заявок.' : contractor ? 'Ваши наряды.' : 'Ваши заявки.'} Нажмите на отметку для просмотра карточки.</Text>
-        {points && <InspectionMap points={points} inspector={inspector} token={session.token} onOpen={onReport} />}
-        {points?.length === 0 && <Text style={ui.muted}>На карте пока нет заявок.</Text>}
+        {resident && <View style={ui.row}>
+          <Choice label="Мои заявки" selected={!publicMode} onPress={() => setPublicMode(false)} />
+          <Choice label="Публичная карта" selected={publicMode} onPress={() => setPublicMode(true)} />
+        </View>}
+        {publicMode ? <PublicMap token={session.token} /> : <>
+          <Text style={ui.muted}>{resident ? 'Ваши заявки.' : contractor ? 'Ваши наряды.' : 'До 200 доступных заявок.'} Нажмите на отметку для просмотра карточки.</Text>
+          {points && <InspectionMap points={points} inspector={inspector} token={session.token} onOpen={onReport} />}
+          {points?.length === 0 && <Text style={ui.muted}>На карте пока нет заявок.</Text>}
+        </>}
       </>}
       {section === 'updates' && <>
         <Text style={ui.title}>Обновления</Text>
@@ -146,6 +156,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
         {updates?.items.length === 0 && <Text style={ui.muted}>Обновлений пока нет.</Text>}
         {updates?.before ? <Button label="Загрузить ещё" secondary disabled={busy} onPress={() => void moreUpdates()} /> : null}
       </>}
+      {section === 'analytics' && <Analytics token={session.token} />}
       {section === 'profile' && <>
         <Text style={ui.title}>Профиль</Text>
         <View style={ui.card}><Text style={ui.heading}>{session.user.name}</Text><Text style={ui.body}>{session.user.email}</Text>
@@ -160,7 +171,8 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
       </>}
       {busy && <Loading />}
       {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
-      {(section !== 'profile' || hasStats) && <Button label={error ? 'Повторить загрузку' : 'Обновить'} secondary disabled={busy} onPress={() => void load({ active: true })} />}
+      {section !== 'analytics' && (section !== 'profile' || hasStats) && (section !== 'map' || !publicMode) &&
+        <Button label={error ? 'Повторить загрузку' : 'Обновить'} secondary disabled={busy} onPress={() => void load({ active: true })} />}
     </PageView>
     <SafeAreaView edges={['bottom']} style={{ borderTopWidth: 1, borderColor: color.line, backgroundColor: color.paper }}>
       <View style={{ flexDirection: 'row', paddingHorizontal: 12 }}>
