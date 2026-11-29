@@ -41,6 +41,12 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         <Text style={ui.body}>{report.description}</Text>
         {report.inspector && <Text style={ui.muted}>Инспектор · {report.inspector.name}</Text>}
       </View>
+      {(report.road || report.asset || report.zone) && <View style={ui.card}>
+        <Text style={ui.heading}>Привязка к дороге</Text>
+        {report.road && <Text style={ui.body}>{report.road.name}{report.roadMeter != null && ` · ПК ${Math.floor(report.roadMeter / 100)}+${String(report.roadMeter % 100).padStart(2, '0')}`}</Text>}
+        {report.asset && <Text style={ui.muted}>Дорожный объект · {report.asset.name}</Text>}
+        {report.zone && <Text style={ui.muted}>Зона обслуживания · {report.zone.name}</Text>}
+      </View>}
       {report.priority !== null && <View style={ui.card}>
         <Text style={ui.heading}>Результат осмотра</Text>
         <Text style={ui.body}>{report.inspectionNote}</Text>

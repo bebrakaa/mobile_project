@@ -11,6 +11,7 @@ enum Role {
   RESIDENT
   INSPECTOR
   CONTRACTOR
+  GIS
 }
 
 enum Status {
@@ -43,6 +44,8 @@ model User {
   workIssued   WorkOrderRevision[] @relation("issuer")
   pushDevices  PushDevice[]
   pushEvents   PushEvent[]
+  geoEdits     GeoFeature[] @relation("geoEditor")
+  geoZones     GeoFeature[] @relation("geoContractor")
 }
 
 model DefectType {
@@ -88,6 +91,14 @@ model Defect {
   task           Task?
   rating         ReportRating?
   pushEvents     PushEvent[]
+  geoRevision    Int @default(0)
+  roadId         String?
+  road           GeoFeature? @relation("reportRoad", fields: [roadId], references: [id])
+  roadMeter      Int?
+  assetId        String?
+  asset          GeoFeature? @relation("reportAsset", fields: [assetId], references: [id])
+  zoneId         String?
+  zone           GeoFeature? @relation("reportZone", fields: [zoneId], references: [id])
 
   @@unique([authorId, requestKey])
   @@index([status, id])
@@ -227,4 +238,40 @@ model PushDelivery {
 
   @@unique([eventId, deviceId])
   @@index([finishedAt, nextAt, id])
+}
+
+enum GeoKind {
+  ROAD
+  ASSET
+  ZONE
+}
+
+model GeoDataset {
+  id       Int @id
+  revision Int @default(1)
+}
+
+model GeoFeature {
+  id           String   @id @default(uuid())
+  version      Int      @default(1)
+  kind         GeoKind
+  name         String
+  category     String
+  geometry     Json
+  south        Float
+  west         Float
+  north        Float
+  east         Float
+  startMeter   Int?
+  contractorId String?
+  contractor   User?    @relation("geoContractor", fields: [contractorId], references: [id], onDelete: SetNull)
+  editorId     String
+  editor       User     @relation("geoEditor", fields: [editorId], references: [id])
+  updatedAt    DateTime @updatedAt
+  roads        Defect[] @relation("reportRoad")
+  assets       Defect[] @relation("reportAsset")
+  zones        Defect[] @relation("reportZone")
+
+  @@index([kind, south, north])
+  @@index([kind, west, east])
 }

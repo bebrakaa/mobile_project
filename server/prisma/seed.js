@@ -20,10 +20,12 @@ try {
   }
 
   const { INSPECTOR_EMAIL, INSPECTOR_PASSWORD, INSPECTOR_NAME = 'Дежурный инспектор',
-    CONTRACTOR_EMAIL, CONTRACTOR_PASSWORD, CONTRACTOR_NAME = 'Дорожная служба' } = process.env;
+    CONTRACTOR_EMAIL, CONTRACTOR_PASSWORD, CONTRACTOR_NAME = 'Дорожная служба',
+    GIS_EMAIL, GIS_PASSWORD, GIS_NAME = 'ГИС-специалист' } = process.env;
   for (const account of [
     { email: INSPECTOR_EMAIL, password: INSPECTOR_PASSWORD, name: INSPECTOR_NAME, role: 'INSPECTOR' },
     { email: CONTRACTOR_EMAIL, password: CONTRACTOR_PASSWORD, name: CONTRACTOR_NAME, role: 'CONTRACTOR' },
+    { email: GIS_EMAIL, password: GIS_PASSWORD, name: GIS_NAME, role: 'GIS' },
   ]) {
     if (!account.email && !account.password) continue;
     if (!account.email?.includes('@') || !account.password || account.password.length < 12

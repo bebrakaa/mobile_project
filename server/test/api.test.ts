@@ -17,9 +17,10 @@ async function setup(t: TestContext) {
   const testId = randomUUID();
   const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2, rateKopecks: 145_000 } });
   const district = await db.district.create({ data: { id: testId, name: 'Тестовый район' } });
-  const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor'].map(name => `${name}-${testId}@example.test`);
+  const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor', 'gis'].map(name => `${name}-${testId}@example.test`);
   t.after(async () => {
     await db.defect.deleteMany({ where: { typeId: type.id } });
+    await db.geoFeature.deleteMany({ where: { editor: { email: emails[6] } } });
     await db.user.deleteMany({ where: { email: { in: emails } } });
     await db.defectType.delete({ where: { id: type.id } });
     await db.district.delete({ where: { id: district.id } });
@@ -31,7 +32,7 @@ async function setup(t: TestContext) {
   const nextInspector = await db.user.create({
     data: { email: emails[3], name: 'Второй инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
   });
-  const contractorAccounts = await Promise.all(emails.slice(4).map((email, index) => db.user.create({
+  const contractorAccounts = await Promise.all(emails.slice(4, 6).map((email, index) => db.user.create({
     data: { email, name: `Подрядчик ${index + 1}`, role: 'CONTRACTOR', passwordHash: bcrypt.hashSync(password, 12) },
   })));
   const server = createApi(db, randomUUID()).listen(0, '127.0.0.1');
@@ -100,6 +101,56 @@ test('REST: повторная отправка и изоляция данных
   assert.deepEqual(await (await request(keyPath, 'GET', resident)).json(), { id: report.id });
   assert.equal((await request(keyPath, 'GET', other)).status, 404);
 
+});
+
+test('ГИС: роли, валидация геометрии, пикет, обновление связи и порядок маршрута', async t => {
+  const fixture = await setup(t);
+  const { db, request, resident, inspector, contractorSession, emails, password, input } = fixture;
+  const contractor = await contractorSession(0);
+  await db.user.create({ data: { email: emails[6], name: 'ГИС', passwordHash: await bcrypt.hash(password, 12), role: 'GIS' } });
+  const gis = (await (await request('/auth/login', 'POST', undefined, { email: emails[6], password })).json()).token as string;
+  const features = '/geo/features';
+  const road = { name: 'Контрольная дорога', category: 'Местная', kind: 'ROAD', startMeter: 100,
+    geometry: { type: 'LineString', coordinates: [[40.399, 56.12], [40.402, 56.12]] } };
+  const malformed = { name: 'Плохой контур', category: 'Контрольная', kind: 'ZONE', contractorId: contractor.id,
+    geometry: { type: 'Polygon', coordinates: [[[40.39, 56.11], [40.41, 56.13], [40.41, 56.11], [40.39, 56.13], [40.39, 56.11]]] } };
+  assert.equal((await request(features, 'POST', resident, road)).status, 403);
+  assert.equal((await request(features, 'POST', gis, malformed)).status, 400);
+  const roadResult = await request(features, 'POST', gis, road);
+  assert.equal(roadResult.status, 201);
+  const roadId = (await roadResult.json()).id;
+  const zone = { ...malformed, name: 'Тестовая зона', geometry: { type: 'Polygon',
+    coordinates: [[[40.39, 56.11], [40.41, 56.11], [40.41, 56.13], [40.39, 56.13], [40.39, 56.11]]] } };
+  assert.equal((await request(features, 'POST', gis, zone)).status, 201);
+  assert.equal((await request(features, 'POST', gis, { name: 'Тестовый знак', category: 'Знак', kind: 'ASSET',
+    geometry: { type: 'Point', coordinates: [40.4, 56.12] } })).status, 201);
+  const report = await submit(fixture);
+  assert.equal(report.road.id, roadId);
+  assert.ok(report.roadMeter > 150 && report.roadMeter < 170);
+  assert.equal(report.asset.name, 'Тестовый знак');
+  assert.equal(report.zone.name, 'Тестовая зона');
+  assert.equal(report.zone.contractorId, undefined);
+  assert.equal((await request(`/reports/${report.id}`, 'GET', gis)).status, 404);
+  assert.deepEqual((await (await request('/reports', 'GET', gis)).json()).items, []);
+  const internal = await (await request(`/reports/${report.id}`, 'GET', inspector)).json();
+  assert.equal(internal.zone.contractorId, contractor.id);
+  assert.equal((await request(`${features}?west=40.1&east=39.0`, 'GET', gis)).status, 400);
+  assert.equal((await (await request(`${features}?west=41&east=41.1`, 'GET', gis)).json()).features.length, 0);
+  const update = await request(`${features}/${roadId}`, 'PUT', gis, { ...road, startMeter: 500, version: 1 });
+  assert.equal(update.status, 200);
+  assert.equal((await request(`${features}/${roadId}`, 'PUT', gis, { ...road, version: 1 })).status, 409);
+  const refreshed = await (await request(`/reports/${report.id}`, 'GET', resident)).json();
+  assert.equal(refreshed.roadMeter, report.roadMeter + 400);
+  assert.equal((await db.defect.findUniqueOrThrow({ where: { id: report.id } })).roadId, roadId);
+  const nearResponse = await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID(), longitude: 40.401 });
+  assert.equal(nearResponse.status, 201);
+  const near = await nearResponse.json();
+  for (const id of [report.id, near.id]) assert.equal((await request(`/reports/${id}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  const route = '/inspection-route?latitude=56.12&longitude=40.4012';
+  assert.equal((await request(route, 'GET', resident)).status, 403);
+  const planned = await (await request(route, 'GET', inspector)).json();
+  assert.deepEqual(planned.points.map((item: { id: number }) => item.id), [near.id, report.id]);
+  assert.ok(planned.points[0].legMeters < planned.points[1].legMeters);
 });
 
 test('REST: полный цикл, конкурентное принятие и обратная связь', async t => {

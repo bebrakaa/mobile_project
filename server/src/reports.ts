@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { reportInput, transitionInput } from './validation.ts';
 import { deadlineState, distanceMeters, transitionProblem } from './workflow.ts';
 import { recordReportChange } from './push-events.ts';
+import { matchGeo, refreshGeo } from './geo.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -25,6 +26,9 @@ const detail = {
   description: true, severity: true, area: true, inspectionNote: true,
   inspector: { select: { id: true, name: true } },
   district: { select: { name: true } },
+  geoRevision: true, roadMeter: true,
+  road: { select: { id: true, name: true } }, asset: { select: { id: true, name: true } },
+  zone: { select: { id: true, name: true, contractorId: true } },
   rating: { select: { score: true, comment: true, createdAt: true } },
   task: { select: { deadline: true, completedAt: true, instruction: true, contractor: { select: { id: true, name: true } }, revisions: {
     orderBy: { number: 'desc' }, select: {
@@ -42,15 +46,21 @@ export type Viewer = { id: string; role: Role };
 export function visibleTo(viewer: Viewer): Prisma.DefectWhereInput {
   if (viewer.role === 'RESIDENT') return { authorId: viewer.id };
   if (viewer.role === 'CONTRACTOR') return { task: { is: { contractorId: viewer.id } } };
-  return {};
+  return viewer.role === 'INSPECTOR' ? {} : { id: -1 };
 }
 
 export async function reportDetails(db: PrismaClient, id: number, viewer: Viewer) {
-  const row = await db.defect.findFirst({ where: { id, ...visibleTo(viewer) }, select: detail });
+  const where = { AND: [{ id }, visibleTo(viewer)] };
+  let row = await db.defect.findFirst({ where, select: detail });
   if (!row) throw new HttpError(404, 'Заявка не найдена.');
+  if (await refreshGeo(db, row)) {
+    row = await db.defect.findFirst({ where, select: detail });
+    if (!row) throw new HttpError(404, 'Заявка не найдена.');
+  }
   const task = row.task;
   return {
     ...row,
+    zone: row.zone && { id: row.zone.id, name: row.zone.name, ...(viewer.role === 'INSPECTOR' ? { contractorId: row.zone.contractorId } : {}) },
     task: task && (viewer.role === 'RESIDENT' ? { deadline: task.deadline, completedAt: task.completedAt } : {
       ...task,
       revisions: task.revisions.filter(revision => viewer.role !== 'CONTRACTOR' || revision.contractor.id === viewer.id)
@@ -110,13 +120,15 @@ export async function createReport(db: PrismaClient, authorId: string, input: z.
     return { id: existing.id, created: false };
   }
   try {
-    const row = await db.defect.create({
-      data: {
-        ...fields, authorId, requestKey, requestHash,
-        history: { create: { actorId: authorId, status: 'PENDING' } },
-        photos: { create: { ...photo, kind: 'BEFORE' } },
-      },
-      select: { id: true },
+    const row = await db.$transaction(async tx => {
+      const geo = await matchGeo(tx, fields.latitude, fields.longitude);
+      return tx.defect.create({
+        data: { ...fields, ...geo, authorId, requestKey, requestHash,
+          history: { create: { actorId: authorId, status: 'PENDING' } },
+          photos: { create: { ...photo, kind: 'BEFORE' } },
+        },
+        select: { id: true },
+      });
     });
     return { ...row, created: true };
   } catch (error) {
