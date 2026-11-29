@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
-import { api, localDate, message, roleLabels, type Session, type User } from './api';
-import { accountPageSchema, accountSchema, auditPageSchema } from './contracts';
+import { api, localDate, message, roleLabels, type Catalog, type Session, type User } from './api';
+import { accountPageSchema, accountSchema, auditPageSchema, catalogSchema, defectTypeSchema } from './contracts';
 import { Button, Choice, Field, Loading, PageView, ui } from './ui';
 
 type Role = User['role'];
@@ -11,10 +11,67 @@ const actions: Record<string, string> = {
   STATUS_CHANGED: 'Изменён статус', INSPECTOR_CHANGED: 'Назначен другой инспектор', INSPECTION_SAVED: 'Сохранён осмотр',
   ORDER_ISSUED: 'Выдан наряд', GEOMETRY_CREATED: 'Создан геообъект', GEOMETRY_UPDATED: 'Обновлён геообъект',
   ORDER_ACCEPTED: 'Принят наряд', PROTOCOL_SUBMITTED: 'Сдан протокол',
+  CATALOG_SAVED: 'Обновлён справочник',
 };
 
+function CatalogEditor({ token }: { token: string }) {
+  const [items, setItems] = useState<Catalog['types']>();
+  const [id, setId] = useState('');
+  const [label, setLabel] = useState('');
+  const [weight, setWeight] = useState('1');
+  const [rate, setRate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  async function load() {
+    setBusy(true);
+    setError('');
+    try { setItems((await api(catalogSchema, '/catalog', token)).types); }
+    catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void load(); }, [token]);
+
+  function select(item?: Catalog['types'][number]) {
+    setId(item?.id ?? ''); setLabel(item?.label ?? ''); setWeight(String(item?.weight ?? 1));
+    setRate(item?.rateKopecks ? String(item.rateKopecks / 100) : ''); setNotice(''); setError('');
+  }
+
+  async function submit() {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const item = await api(defectTypeSchema, `/admin/catalog/${encodeURIComponent(id.trim())}`, token, 'PUT', {
+        label, weight: Number(weight), rateKopecks: Math.round(Number(rate.replace(',', '.')) * 100),
+      });
+      setItems(old => [...(old ?? []).filter(row => row.id !== item.id), item].sort((a, b) => a.label.localeCompare(b.label, 'ru')));
+      setNotice(`Справочник обновлён: ${item.label}.`);
+    } catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
+
+  const valid = /^[a-z][a-z0-9-]{0,59}$/.test(id.trim()) && label.trim().length >= 2
+    && /^\d{1,2}$/.test(weight) && Number(weight) >= 1 && Number(weight) <= 20
+    && /^\d{1,7}([.,]\d{1,2})?$/.test(rate) && Number(rate.replace(',', '.')) > 0 && Number(rate.replace(',', '.')) <= 1_000_000;
+  return <View style={ui.card}>
+    <Text style={ui.heading}>Классификатор и расценки</Text>
+    <Text style={ui.muted}>Изменения применяются к новым осмотрам и версиям нарядов. Сохранённые расчёты остаются в истории.</Text>
+    <View style={ui.row}>{items?.map(item => <Choice key={item.id} label={item.label} selected={id === item.id} disabled={busy} onPress={() => select(item)} />)}</View>
+    <Button label="Новая категория" secondary disabled={busy} onPress={() => select()} />
+    <Field label="Код категории" value={id} onChangeText={setId} maxLength={60} autoCapitalize="none" editable={!busy} />
+    <Field label="Название категории" value={label} onChangeText={setLabel} maxLength={80} editable={!busy} />
+    <Field label="Вес категории, 1–20" value={weight} onChangeText={setWeight} keyboardType="number-pad" maxLength={2} editable={!busy} />
+    <Field label="Расценка, ₽ за м²" value={rate} onChangeText={setRate} keyboardType="decimal-pad" maxLength={10} editable={!busy} />
+    {!!notice && <Text style={ui.body} accessibilityLiveRegion="polite">{notice}</Text>}
+    {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
+    {busy && <Loading />}
+    {!items && error && <Button label="Повторить загрузку" secondary onPress={() => void load()} />}
+    <Button label="Сохранить категорию" disabled={!valid || busy} onPress={() => void submit()} />
+  </View>;
+}
+
 export function Administrator({ session }: { session: Session }) {
-  const [section, setSection] = useState<'accounts' | 'audit'>('accounts');
+  const [section, setSection] = useState<'accounts' | 'audit' | 'catalog'>('accounts');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [after, setAfter] = useState<string | null>();
   const [audit, setAudit] = useState<Awaited<ReturnType<typeof loadAudit>>['rows']>([]);
@@ -41,6 +98,7 @@ export function Administrator({ session }: { session: Session }) {
   }
 
   useEffect(() => {
+    if (section === 'catalog') return;
     let active = true;
     setBusy(true);
     setError('');
@@ -92,6 +150,7 @@ export function Administrator({ session }: { session: Session }) {
     <View style={ui.row}>
       <Choice label="Аккаунты" selected={section === 'accounts'} disabled={busy} onPress={() => setSection('accounts')} />
       <Choice label="Журнал действий" selected={section === 'audit'} disabled={busy} onPress={() => setSection('audit')} />
+      <Choice label="Справочник" selected={section === 'catalog'} disabled={busy} onPress={() => setSection('catalog')} />
     </View>
     {section === 'accounts' ? <>
       <Field label="Имя или email" value={search} onChangeText={setSearch} maxLength={100} />
@@ -122,7 +181,7 @@ export function Administrator({ session }: { session: Session }) {
             account.name, [{ text: 'Отмена', style: 'cancel' }, { text: 'Подтвердить', onPress: () => void saveStatus(account) }])} />
         </>}
       </View>)}
-    </> : <>
+    </> : section === 'audit' ? <>
       {!busy && !audit.length && <Text style={ui.muted}>Действий в журнале пока нет.</Text>}
       {audit.map(entry => <View key={entry.id} style={ui.card}>
         <Text style={ui.eyebrow}>{localDate(entry.createdAt)} · {entry.actor.name}</Text>
@@ -131,9 +190,11 @@ export function Administrator({ session }: { session: Session }) {
         {typeof entry.details.note === 'string' && <Text style={ui.body}>{entry.details.note}</Text>}
         {typeof entry.details.to === 'string' && <Text style={ui.body}>{entry.details.to}</Text>}
       </View>)}
+    </> : <CatalogEditor token={session.token} />}
+    {section !== 'catalog' && <>
+      {(section === 'accounts' ? after : before) && <Button label="Показать ещё" secondary disabled={busy} onPress={() => void more()} />}
+      {busy && <Loading />}
+      {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
     </>}
-    {(section === 'accounts' ? after : before) && <Button label="Показать ещё" secondary disabled={busy} onPress={() => void more()} />}
-    {busy && <Loading />}
-    {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
   </PageView>;
 }

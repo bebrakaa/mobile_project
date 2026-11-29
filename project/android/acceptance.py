@@ -18,6 +18,7 @@ INSPECTOR = "inspector@example.test"
 INSPECTOR_PASSWORD = "RoadTestInspector2026"
 CONTRACTOR = "contractor@example.test"
 CONTRACTOR_PASSWORD = "RoadTestContractor2026"
+SCREEN_HEIGHT = 2160
 
 
 def adb(*args):
@@ -48,7 +49,9 @@ def center(node):
 
 def swipe(up=True):
     # Leave the map WebView outside the gesture so the form, not the map, scrolls.
-    start, end = (1700, 685) if up else (685, 1700)
+    start, end = (round(SCREEN_HEIGHT * .79), round(SCREEN_HEIGHT * .32))
+    if not up:
+        start, end = end, start
     adb("shell", "input", "swipe", "28", str(start), "28", str(end), "420")
     time.sleep(.4)
 
@@ -61,9 +64,9 @@ def find(label, *, pattern=False, field=False, clickable=False, scroll=0, timeou
         for node in nodes:
             if not matches(node, label, pattern, field) or node.get("enabled") == "false":
                 continue
-            if clickable and (node.get("clickable") != "true" or not 145 <= center(node)[1] <= 1990):
+            if clickable and (node.get("clickable") != "true" or not 120 <= center(node)[1] <= SCREEN_HEIGHT - 85):
                 continue
-            if field and not 145 <= center(node)[1] <= 1990:
+            if field and not 120 <= center(node)[1] <= SCREEN_HEIGHT - 85:
                 continue
             if node.get("displayed", "true") != "false":
                 return node
@@ -151,6 +154,18 @@ def logout():
     find("Войти", scroll=2)
 
 
+def verify_layouts():
+    global SCREEN_HEIGHT
+    for width, height in [(720, 1600), (1080, 2160), (1280, 2400)]:
+        SCREEN_HEIGHT = height
+        adb("shell", "wm", "size", f"{width}x{height}")
+        time.sleep(1)
+        find("Очередь заявок")
+        find("Профиль")
+        find("Назначены мне")
+        screenshot(f"15-layout-{width}x{height}")
+
+
 def run():
     print("01 Register the resident through Android.")
     fixture_photo()
@@ -191,6 +206,7 @@ def run():
     find("Очередь модерации")
     tap(ADDRESS, pattern=True, scroll=3)
     tap("Дежурный инспектор", clickable=True, scroll=5)
+    tap("Показать на публичной карте", clickable=True, scroll=4)
     tap("Принять заявку", clickable=True, scroll=4)
     find("Принята", scroll=-5)
     back()
@@ -312,7 +328,19 @@ def run():
     tap(ADDRESS, pattern=True, scroll=4)
     find("Дорожный объект · Acceptance road sign", scroll=4)
     screenshot("13-gis-link")
-    print("PASS: Android lifecycle, contractor protocol, feedback, updates and GIS binding.")
+
+    print("09 Open the report as an analyst and verify the summary.")
+    back()
+    logout()
+    sign_in("analyst@example.test", "RoadTestAnalyst2026")
+    find("Аналитика")
+    find("Заявки · 1", scroll=3)
+    find("Смета по нарядам", scroll=3)
+    screenshot("14-analytics")
+    logout()
+    sign_in("inspector2@example.test", INSPECTOR_PASSWORD)
+    verify_layouts()
+    print("PASS: Android lifecycle, contractor protocol, GIS binding, analytics and three viewport sizes.")
 
 
 if __name__ == "__main__":

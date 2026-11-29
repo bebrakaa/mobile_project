@@ -6,6 +6,12 @@ const coordinate = z.tuple([z.number().min(-180).max(180), z.number().min(-85).m
 const line = z.array(coordinate).min(2).max(400);
 const polygon = z.tuple([z.array(coordinate).min(4).max(400)]);
 const common = { name: z.string().trim().min(2).max(120), category: z.string().trim().min(2).max(80), version: z.int().positive().optional() };
+export const wearInput = z.object({
+  installedYear: z.int().min(1950).refine(year => year <= new Date().getUTCFullYear(), 'Год установки не может быть будущим.'),
+  material: z.enum(['STEEL', 'ALUMINUM', 'COMPOSITE']),
+  freezeDays: z.int().min(0).max(366),
+  dailyTraffic: z.int().min(0).max(1_000_000),
+});
 type Coordinate = z.output<typeof coordinate>;
 
 function same(a: Coordinate, b: Coordinate) { return a[0] === b[0] && a[1] === b[1]; }
@@ -24,7 +30,7 @@ function intersects(a: Coordinate, b: Coordinate, c: Coordinate, d: Coordinate) 
 export const geoInput = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('ROAD'), startMeter: z.int().min(0).max(10_000_000), roadWeight: z.int().min(1).max(5).default(1),
     traffic: z.int().min(0).max(1_000_000).nullable().default(null), geometry: z.object({ type: z.literal('LineString'), coordinates: line }) }),
-  z.object({ ...common, kind: z.literal('ASSET'), geometry: z.object({ type: z.literal('Point'), coordinates: coordinate }) }),
+  z.object({ ...common, kind: z.literal('ASSET'), wearFactors: wearInput.nullish(), geometry: z.object({ type: z.literal('Point'), coordinates: coordinate }) }),
   z.object({ ...common, kind: z.literal('ZONE'), contractorId: z.uuid().nullable(), geometry: z.object({ type: z.literal('Polygon'), coordinates: polygon }) }),
 ]).superRefine((feature, context) => {
   if (feature.kind === 'ASSET') return;
@@ -86,7 +92,7 @@ function contains(point: Coordinate, ring: Coordinate[]) {
 }
 
 export const geoSelect = { id: true, version: true, kind: true, name: true, category: true, geometry: true, startMeter: true,
-  roadWeight: true, traffic: true, contractorId: true, updatedAt: true } satisfies Prisma.GeoFeatureSelect;
+  roadWeight: true, traffic: true, wearFactors: true, contractorId: true, updatedAt: true } satisfies Prisma.GeoFeatureSelect;
 
 export async function matchGeo(db: Prisma.TransactionClient, latitude: number, longitude: number, previous = -1) {
   const dataset = await db.geoDataset.findUnique({ where: { id: 1 } });

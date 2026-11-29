@@ -56,6 +56,7 @@ model User {
   geoZones     GeoFeature[] @relation("geoContractor")
   sessions     AuthSession[]
   audit        AuditEntry[]
+  votes        PublicVote[]
 }
 
 model DefectType {
@@ -112,11 +113,14 @@ model Defect {
   asset          GeoFeature? @relation("reportAsset", fields: [assetId], references: [id])
   zoneId         String?
   zone           GeoFeature? @relation("reportZone", fields: [zoneId], references: [id])
+  votes          PublicVote[]
 
   @@unique([authorId, requestKey])
   @@index([status, id])
   @@index([authorId, id])
   @@index([typeId, latitude, longitude])
+  @@index([isPublic, id])
+  @@index([districtId, createdAt])
 }
 
 model DefectPhoto {
@@ -278,6 +282,7 @@ model GeoFeature {
   startMeter   Int?
   traffic      Int?
   roadWeight   Int?
+  wearFactors  Json?
   contractorId String?
   contractor   User?    @relation("geoContractor", fields: [contractorId], references: [id], onDelete: SetNull)
   editorId     String
@@ -310,4 +315,15 @@ model AuditEntry {
   createdAt DateTime @default(now())
 
   @@index([subject, id])
+}
+
+model PublicVote {
+  defectId  Int
+  defect    Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([defectId, userId])
+  @@index([userId])
 }

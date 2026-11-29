@@ -29,6 +29,8 @@ jobs:
       MODERATOR_PASSWORD: RoadTestModerator2026
       ENGINEER_EMAIL: engineer@example.test
       ENGINEER_PASSWORD: RoadTestEngineer2026
+      ANALYST_EMAIL: analyst@example.test
+      ANALYST_PASSWORD: RoadTestAnalyst2026
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_API_URL: http://127.0.0.1:4000
       ROAD_MONITOR_LOCAL_BUILD: '1'
