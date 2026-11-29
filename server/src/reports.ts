@@ -222,10 +222,11 @@ export async function nearbyReports(db: PrismaClient, id: number) {
       id: { not: id }, status: { notIn: excluded }, typeId: row.type.id,
       latitude: { gte: row.latitude - .001, lte: row.latitude + .001 },
     },
-    select: summary,
+    select: { id: true, address: true, latitude: true, longitude: true },
   });
   return candidates.map(candidate => ({
-    ...candidate,
-    distance: Math.round(distanceMeters(row.latitude, row.longitude, candidate.latitude, candidate.longitude)),
-  })).filter(candidate => candidate.distance <= 75).sort((a, b) => a.distance - b.distance).slice(0, 5);
+    id: candidate.id, address: candidate.address,
+    distance: distanceMeters(row.latitude, row.longitude, candidate.latitude, candidate.longitude),
+  })).filter(candidate => candidate.distance <= 75).sort((a, b) => a.distance - b.distance || a.id - b.id)
+    .slice(0, 5).map(candidate => ({ ...candidate, distance: Math.round(candidate.distance) }));
 }
