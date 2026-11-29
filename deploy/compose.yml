@@ -1,0 +1,66 @@
+name: road-monitor
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: road_monitor
+      POSTGRES_USER: road_monitor
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes: [db-data:/var/lib/postgresql]
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, road_monitor, -d, road_monitor]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    image: road-monitor-api:local
+    build: ../server
+    command: [sh, -ec, npm run migrate && npm run seed]
+    environment:
+      DATABASE_URL: postgresql://road_monitor:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/road_monitor
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [data]
+  api:
+    image: road-monitor-api:local
+    restart: unless-stopped
+    init: true
+    environment:
+      DATABASE_URL: postgresql://road_monitor:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/road_monitor?connect_timeout=3
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PUSH_ENABLED: ${PUSH_ENABLED:-0}
+      EXPO_PUSH_ACCESS_TOKEN: ${EXPO_PUSH_ACCESS_TOKEN:-}
+      TRUST_SINGLE_PROXY: '1'
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [data, edge]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:4000/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [edge]
+networks:
+  edge:
+  data:
+    internal: true
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:

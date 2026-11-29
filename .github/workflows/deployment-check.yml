@@ -1,0 +1,63 @@
+name: Deployment smoke test
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/**', 'server/**', 'project/availability*', '.github/workflows/deployment-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deploy
+    env:
+      API_DOMAIN: localhost
+      DB_PASSWORD: disposable-test-db-password
+      JWT_SECRET: disposable-test-JWT-secret-at-least-32-bytes
+      ADMIN_EMAIL: operator@example.test
+      ADMIN_PASSWORD: DisposableTestPassword2026
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node --test ../project/availability.test.mjs
+      - run: docker compose up --build --detach --wait --wait-timeout 150
+      - name: Check HTTPS, authentication and database recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          ca="$RUNNER_TEMP/road-monitor-ca.crt"
+          for attempt in {1..15}; do
+            if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$ca" 2>/dev/null && [ -s "$ca" ]; then break; fi
+            sleep 2
+          done
+          test -s "$ca"
+          export NODE_EXTRA_CA_CERTS="$ca"
+          health=https://localhost/health
+          curl --fail --silent --retry 8 --retry-delay 1 --retry-all-errors --cacert "$ca" "$health" > /dev/null
+          node ../project/availability.mjs probe "$health"
+          curl --silent --head http://localhost/health | grep -i '^location: https://localhost/health'
+          login=$(jq -nc --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" '{email:$email,password:$password}')
+          token=$(curl --fail --silent --cacert "$ca" -H 'Content-Type: application/json' --data "$login" \
+            https://localhost/api/auth/login | jq -er 'select(.user.role == "ADMIN").token')
+          curl --fail --silent --cacert "$ca" -H "Authorization: Bearer $token" https://localhost/api/admin/accounts \
+            | jq -e '.accounts | length == 1'
+          docker compose stop db
+          status=$(curl --silent --max-time 12 --output /dev/null --write-out '%{http_code}' --cacert "$ca" "$health")
+          test "$status" = 503
+          docker compose up --detach --wait --wait-timeout 60 db
+          curl --fail --retry 8 --retry-delay 2 --silent --cacert "$ca" "$health" | jq -e '.status == "ok"'
+          curl --fail --silent --cacert "$ca" -H "Authorization: Bearer $token" https://localhost/api/me \
+            | jq -e '.role == "ADMIN"'
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down --volumes
