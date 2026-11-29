@@ -146,7 +146,7 @@ function RoadMonitor() {
         {({ navigation }) => <NewReport session={session} onCreated={id => navigation.replace('Report', { id })} />}
       </Stack.Screen>}
       <Stack.Screen name="Report" options={({ route }) => ({ title: `Заявка № ${route.params.id}` })}>
-        {({ route, navigation }) => <ReportDetailScreen session={session} id={route.params.id} onReport={id => navigation.push('Report', { id })} />}
+        {({ route, navigation }) => <ReportDetailScreen key={route.params.id} session={session} id={route.params.id} onReport={id => navigation.push('Report', { id })} />}
       </Stack.Screen>
       <Stack.Screen name="Help" options={{ headerShown: false }}>
         {({ navigation }) => <SafeAreaView style={ui.page}><HelpScreen onClose={() => navigation.goBack()} /></SafeAreaView>}
