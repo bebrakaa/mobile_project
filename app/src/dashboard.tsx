@@ -7,6 +7,7 @@ import { api, localDate, message, statuses, type MapReport, type Page, type Repo
 import { UpdateCard } from './feedback';
 import { ReportMap } from './map';
 import { Statistics, type StatsPeriod } from './statistics';
+import { pushAvailable, PushSettings } from './push';
 import { Badge, Button, Choice, color, Loading, PageView, PrivacyLink, ui } from './ui';
 
 function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) {
@@ -146,6 +147,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
           <Text style={ui.muted}>{inspector ? 'Инспектор' : contractor ? 'Подрядчик' : 'Житель'}</Text></View>
         {stats && <Statistics stats={stats.data} district={district} days={days} busy={busy}
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
+        {pushAvailable && <PushSettings session={session} />}
         <Button label="Справка" onPress={onHelp} />
         <PrivacyLink />
         <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />

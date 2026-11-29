@@ -5,6 +5,8 @@ import test, { type TestContext } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { createApi } from '../src/api.ts';
+import { enqueueOverdue } from '../src/push-events.ts';
+import { deliverPush, expoTransport } from '../src/push-worker.ts';
 
 async function setup(t: TestContext) {
   const url = process.env.TEST_DATABASE_URL;
@@ -191,6 +193,68 @@ test('REST: перевыдача наряда сохраняет старую с
   assert.equal(visible.task.revisions.length, 1);
   assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 4 })).status, 409);
   assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 5 })).status, 200);
+});
+
+test('Push: транзакционная очередь, повтор, квитанция и однократная эскалация срока', async t => {
+  const fixture = await setup(t);
+  const { db, request, resident, other, inspector, contractorSession } = fixture;
+  const performer = await contractorSession(0);
+  const token = `ExpoPushToken[${randomUUID()}]`;
+  assert.equal((await request('/push/device', 'PUT', undefined, { token })).status, 401);
+  assert.equal((await request('/push/device', 'PUT', resident, { token: 'bad' })).status, 400);
+  assert.equal((await request('/push/device', 'PUT', resident, { token })).status, 204);
+  assert.equal((await request('/push/device', 'DELETE', other, { token })).status, 204);
+  const report = await submit(fixture);
+  const path = `/reports/${report.id}`;
+  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 409);
+  const entry = await db.pushEvent.findFirstOrThrow({ where: { defectId: report.id }, include: { deliveries: true } });
+  assert.equal(entry.status, 'ACCEPTED');
+  assert.equal(entry.deliveries.length, 1);
+  let providerCalls = 0;
+  const provider = expoTransport(async (url, options) => {
+    providerCalls++;
+    if (providerCalls === 1) return new Response(null, { status: 503 });
+    if (String(url).endsWith('/send')) {
+      const packet = JSON.parse(String(options?.body))[0];
+      assert.equal(packet.to, token);
+      assert.equal(packet.data.reportId, report.id);
+      assert.equal(packet.data.userId, entry.userId);
+      assert.equal(packet.channelId, 'road-updates');
+      return Response.json({ data: [{ status: 'ok', id: 'fake-ticket-1' }] });
+    }
+    assert.ok(String(url).endsWith('/getReceipts'));
+    return Response.json({ data: { 'fake-ticket-1': { status: 'ok' } } });
+  });
+  const now = new Date(Date.now() + 5_000);
+  const delivery = () => db.pushDelivery.findUniqueOrThrow({ where: { id: entry.deliveries[0].id } });
+  await Promise.all([deliverPush(db, provider, now), deliverPush(db, provider, now)]);
+  assert.equal(providerCalls, 1);
+  assert.equal((await delivery()).failure, 'HTTP_503');
+  const retryAt = (await delivery()).nextAt;
+  await deliverPush(db, provider, retryAt);
+  assert.equal((await delivery()).ticket, 'fake-ticket-1');
+  assert.ok((await delivery()).handedAt);
+  await deliverPush(db, provider, (await delivery()).nextAt);
+  assert.ok((await delivery()).finishedAt);
+  assert.equal(providerCalls, 3);
+
+  assert.equal((await request('/push/device', 'DELETE', resident, { token })).status, 204);
+  assert.equal((await request('/push/device', 'PUT', inspector, { token: `ExpoPushToken[${randomUUID()}]` })).status, 204);
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, {
+    contractorId: performer.id, version: 2, instruction: 'Восстановить покрытие', note: 'Результат осмотра', area: 2,
+    severity: 2, deadline: new Date(Date.now() + 86_400_000).toISOString(),
+  })).status, 200);
+  await db.task.update({ where: { defectId: report.id }, data: { deadline: new Date(Date.now() - 1000) } });
+  await Promise.all([enqueueOverdue(db), enqueueOverdue(db)]);
+  const events = await db.pushEvent.findMany({ where: { defectId: report.id, kind: 'SLA_OVERDUE' }, include: { deliveries: true } });
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.map(event => event.deliveries.length).sort(), [0, 1]);
+  const invalidDevice = expoTransport(async () => Response.json({ data: [{ status: 'error', details: { error: 'DeviceNotRegistered' } }] }));
+  await deliverPush(db, invalidDevice, new Date());
+  const failed = await db.pushDelivery.findFirstOrThrow({ where: { event: { defectId: report.id, kind: 'SLA_OVERDUE' } }, include: { device: true } });
+  assert.equal(failed.failure, 'DeviceNotRegistered');
+  assert.ok(failed.device.revokedAt);
 });
 
 test('REST: передача ответственному и аналитика по району и периоду', async t => {

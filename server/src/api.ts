@@ -87,6 +87,19 @@ export function createApi(db: PrismaClient, secret: string) {
   }
 
   api.get('/me', (_req, res) => res.json(res.locals.user));
+  const pushDeviceInput = z.object({ token: z.string().max(220).regex(/^(?:Expo|Exponent)PushToken\[[a-zA-Z0-9_-]+\]$/) });
+  api.put('/push/device', express.json({ limit: '1kb' }), async (req, res) => {
+    const user: Viewer = res.locals.user;
+    const { token } = pushDeviceInput.parse(req.body);
+    await db.pushDevice.upsert({ where: { token }, create: { token, userId: user.id }, update: { userId: user.id, revokedAt: null } });
+    res.sendStatus(204);
+  });
+  api.delete('/push/device', express.json({ limit: '1kb' }), async (req, res) => {
+    const user: Viewer = res.locals.user;
+    const { token } = pushDeviceInput.parse(req.body);
+    await db.pushDevice.updateMany({ where: { token, userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    res.sendStatus(204);
+  });
   api.get('/catalog', async (_req, res) => {
     const [types, districts] = await Promise.all([
       db.defectType.findMany({ orderBy: { label: 'asc' } }), db.district.findMany({ orderBy: { name: 'asc' } }),
