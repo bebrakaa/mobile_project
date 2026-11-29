@@ -6,7 +6,7 @@ const count = z.int().nonnegative();
 const date = z.iso.datetime();
 const person = z.object({ id: z.string(), name: z.string() });
 const district = z.object({ id: z.string(), name: z.string() });
-export const userSchema = person.extend({ email: z.email(), role: z.enum(['RESIDENT', 'INSPECTOR', 'CONTRACTOR']) });
+export const userSchema = person.extend({ email: z.email(), role: z.enum(['RESIDENT', 'INSPECTOR', 'CONTRACTOR', 'GIS']) });
 export const sessionSchema = z.object({ user: userSchema, token: z.string().min(1) });
 export const catalogSchema = z.object({
   types: z.array(z.object({ id: z.string(), label: z.string(), weight: z.int(), rateKopecks: count.optional() })),
@@ -33,6 +33,8 @@ export const reportDetailSchema = report.extend({
   photos: z.array(z.object({ id: z.string(), kind: z.enum(['BEFORE', 'AFTER']) })),
   history: z.array(z.object({ status: statusSchema, note: z.string().nullable(), createdAt: date })),
   rating: ratingSchema.nullable(),
+  road: person.nullable().optional(), roadMeter: count.nullable().optional(), asset: person.nullable().optional(),
+  zone: person.extend({ contractorId: z.string().nullable().optional() }).nullable().optional(),
   task: z.object({ deadline: date, completedAt: date.nullable(), instruction: z.string().optional(),
     contractor: person.nullable().optional(), revisions: z.array(revision).optional() }).nullable(),
 });
@@ -52,6 +54,17 @@ export const updatesSchema = z.object({
   unread: count, before: id.nullable(),
 });
 export const emptySchema = z.undefined();
+const coordinate = z.tuple([z.number(), z.number()]);
+const geometrySchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('LineString'), coordinates: z.array(coordinate) }),
+  z.object({ type: z.literal('Point'), coordinates: coordinate }),
+  z.object({ type: z.literal('Polygon'), coordinates: z.array(z.array(coordinate)) }),
+]);
+export const geoFeatureSchema = z.object({ id: z.string(), version: id, kind: z.enum(['ROAD', 'ASSET', 'ZONE']),
+  name: z.string(), category: z.string(), geometry: geometrySchema, startMeter: count.nullable(), contractorId: z.string().nullable(), updatedAt: date });
+export const geoPageSchema = z.object({ features: z.array(geoFeatureSchema), limited: z.boolean() });
+const point = z.object({ latitude: z.number(), longitude: z.number() });
+export const inspectionRouteSchema = z.object({ start: point, points: z.array(point.extend({ id, address: z.string(), legMeters: count })), limited: z.boolean() });
 export const apiErrorSchema = z.object({
   message: z.string(),
   fields: z.array(z.object({ field: z.string() })).optional(),
@@ -69,4 +82,6 @@ export type Page = z.infer<typeof pageSchema>;
 export type UpdatesPage = z.infer<typeof updatesSchema>;
 export type ReportUpdate = UpdatesPage['items'][number];
 export type NearbyReport = z.infer<typeof nearbySchema>[number];
+export type GeoFeature = z.infer<typeof geoFeatureSchema>;
+export type InspectionRoute = z.infer<typeof inspectionRouteSchema>;
 export type Stats = z.infer<typeof statsSchema>;

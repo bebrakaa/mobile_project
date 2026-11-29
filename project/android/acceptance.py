@@ -274,7 +274,24 @@ def run():
     back()
     find("Непрочитанных: 5")
     screenshot("11-updates")
-    print("PASS: complete Android workflow with lifecycle, photos, feedback and updates.")
+
+    print("08 Add a GIS asset and confirm an existing report links to it.")
+    logout()
+    sign_in("gis@example.test", "RoadTestGis2026")
+    tap("Добавить объект")
+    tap("Дорожный объект")
+    enter("Название", "Acceptance road sign")
+    enter("Категория объекта", "Road sign", scroll=2)
+    enter("Координаты · долгота широта", "40.407 56.129", scroll=3)
+    tap("Сохранить объект", scroll=3)
+    find("Объект «Acceptance road sign» сохранён.", scroll=-4)
+    screenshot("12-gis-registry")
+    tap("Выйти", scroll=6)
+    sign_in(RESIDENT, RESIDENT_PASSWORD)
+    tap(ADDRESS, pattern=True, scroll=4)
+    find("Дорожный объект · Acceptance road sign", scroll=4)
+    screenshot("13-gis-link")
+    print("PASS: Android lifecycle, contractor protocol, feedback, updates and GIS binding.")
 
 
 if __name__ == "__main__":

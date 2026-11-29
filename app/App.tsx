@@ -12,6 +12,7 @@ import { api, ApiError, message, onExpiredSession, type Session } from './src/ap
 import { Dashboard } from './src/dashboard';
 import { ReportDetailScreen } from './src/reports';
 import { NewReport } from './src/new-report';
+import { GeoEditor } from './src/geo-editor';
 import { disablePush, pushAvailable } from './src/push';
 import { Button, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
@@ -125,7 +126,8 @@ function RoadMonitor() {
   return <NavigationContainer ref={navigation} onReady={() => setReady(true)}>
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink, headerShadowVisible: false }}>
       <Stack.Screen name="Home" options={{ title: 'Дорожный монитор' }}>
-        {({ navigation }) => <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
+        {({ navigation }) => session.user.role === 'GIS' ? <GeoEditor session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')} /> :
+          <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
           onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })} />}
       </Stack.Screen>
       {resident && <Stack.Screen name="New" options={{ title: 'Новая заявка' }}>

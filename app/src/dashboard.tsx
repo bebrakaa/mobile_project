@@ -5,7 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { api, localDate, message, statuses, type MapReport, type Page, type Report, type ReportUpdate, type Session, type Stats, type Status, type UpdatesPage } from './api';
 import { UpdateCard } from './feedback';
-import { ReportMap } from './map';
+import { InspectionMap } from './inspection-map';
 import { Statistics, type StatsPeriod } from './statistics';
 import { pushAvailable, PushSettings } from './push';
 import { Badge, Button, Choice, color, Loading, PageView, PrivacyLink, ui } from './ui';
@@ -131,7 +131,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       {section === 'map' && <>
         <Text style={ui.title}>Карта заявок</Text>
         <Text style={ui.muted}>{inspector ? 'Последние 200 заявок.' : contractor ? 'Ваши наряды.' : 'Ваши заявки.'} Нажмите на отметку для просмотра карточки.</Text>
-        {points && <ReportMap reports={points} onOpen={onReport} />}
+        {points && <InspectionMap points={points} inspector={inspector} token={session.token} onOpen={onReport} />}
         {points?.length === 0 && <Text style={ui.muted}>На карте пока нет заявок.</Text>}
       </>}
       {section === 'updates' && <>

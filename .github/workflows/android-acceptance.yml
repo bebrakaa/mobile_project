@@ -23,6 +23,8 @@ jobs:
       INSPECTOR_PASSWORD: RoadTestInspector2026
       CONTRACTOR_EMAIL: contractor@example.test
       CONTRACTOR_PASSWORD: RoadTestContractor2026
+      GIS_EMAIL: gis@example.test
+      GIS_PASSWORD: RoadTestGis2026
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_API_URL: http://127.0.0.1:4000
       ROAD_MONITOR_LOCAL_BUILD: '1'
@@ -96,14 +98,14 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
           script: bash project/android/run-acceptance.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: road-monitor-android-evidence
           path: acceptance-output/
           if-no-files-found: ignore
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: road-monitor-local-android
           path: app/android/app/build/outputs/apk/release/app-release.apk

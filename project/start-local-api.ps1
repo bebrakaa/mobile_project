@@ -64,8 +64,10 @@ try {
     $env:INSPECTOR_NAME = 'Инспектор 2'
     $env:CONTRACTOR_EMAIL = 'contractor@example.test'
     $env:CONTRACTOR_PASSWORD = 'RoadTestContractor2026'
+    $env:GIS_EMAIL = 'gis@example.test'
+    $env:GIS_PASSWORD = 'RoadTestGis2026'
     npm.cmd run seed
-    Confirm-ExitCode $LASTEXITCODE 'Не удалось создать второго инспектора и подрядчика'
+    Confirm-ExitCode $LASTEXITCODE 'Не удалось создать тестовые служебные аккаунты'
     npm.cmd start
     Confirm-ExitCode $LASTEXITCODE 'Сервер завершился с ошибкой'
 } finally {

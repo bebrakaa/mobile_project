@@ -45,7 +45,7 @@ export function WorkOrderEditor(props: WorkProps) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [contractors, setContractors] = useState<{ id: string; name: string }[]>();
   const [typeId, setTypeId] = useState(report.type.id ?? '');
-  const [contractorId, setContractorId] = useState(current?.contractor.id ?? '');
+  const [contractorId, setContractorId] = useState(current?.contractor.id ?? report.zone?.contractorId ?? '');
   const [area, setArea] = useState(report.area?.toString() ?? '');
   const [severity, setSeverity] = useState(report.severity ?? 2);
   const [note, setNote] = useState(report.inspectionNote ?? '');

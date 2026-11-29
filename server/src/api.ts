@@ -9,6 +9,7 @@ import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reass
 import { loginInput, registerInput, reportInput, status, transitionInput, workOrderInput, workResultInput } from './validation.ts';
 import { deadlineState } from './workflow.ts';
 import { issueOrder, performOrder } from './work-orders.ts';
+import { bounds, geoInput, geoSelect, inspectionRoute } from './geo.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
@@ -86,6 +87,11 @@ export function createApi(db: PrismaClient, secret: string) {
     return user;
   }
 
+  function geoEditor(user: Viewer) {
+    if (user.role !== 'GIS') throw new HttpError(403, 'Изменение геоданных доступно ГИС-специалисту.');
+    return user;
+  }
+
   api.get('/me', (_req, res) => res.json(res.locals.user));
   const pushDeviceInput = z.object({ token: z.string().max(220).regex(/^(?:Expo|Exponent)PushToken\[[a-zA-Z0-9_-]+\]$/) });
   api.put('/push/device', express.json({ limit: '1kb' }), async (req, res) => {
@@ -112,9 +118,9 @@ export function createApi(db: PrismaClient, secret: string) {
     if (query.scope === 'mine') inspector(user);
     const rows = await db.defect.findMany({
       where: {
-        ...visibleTo(user), status: query.status, id: query.before && { lt: query.before },
+        status: query.status, id: query.before && { lt: query.before },
         inspectorId: query.scope === 'mine' ? user.id : undefined,
-        AND: query.scope === 'overdue' ? { task: { is: { completedAt: null, deadline: { lt: new Date() } } } } : undefined,
+        AND: [visibleTo(user), ...(query.scope === 'overdue' ? [{ task: { is: { completedAt: null, deadline: { lt: new Date() } } } }] : [])],
       },
       take: 31, orderBy: { id: 'desc' }, select: summary,
     });
@@ -128,6 +134,57 @@ export function createApi(db: PrismaClient, secret: string) {
       select: { id: true, latitude: true, longitude: true, status: true, type: { select: { label: true } } },
     });
     res.json(rows);
+  });
+  const latitude = z.coerce.number().min(-85).max(85);
+  const longitude = z.coerce.number().min(-180).max(180);
+  const viewport = z.object({ west: longitude.default(40.23), south: latitude.default(55.98),
+    east: longitude.default(40.59), north: latitude.default(56.28) })
+    .refine(box => box.east > box.west && box.north > box.south && box.east - box.west <= 1 && box.north - box.south <= 1);
+  api.get('/geo/features', async (req, res) => {
+    const { west, south, east, north } = viewport.parse(req.query);
+    const rows = await db.geoFeature.findMany({ where: { west: { lte: east }, east: { gte: west }, south: { lte: north }, north: { gte: south } },
+      select: geoSelect, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 251 });
+    const features = rows.slice(0, 250).map(({ contractorId, ...row }) => ({ ...row, contractorId: res.locals.user.role === 'GIS' ? contractorId : null }));
+    res.json({ features, limited: rows.length > 250 });
+  });
+  const geoJson = express.json({ limit: '64kb' });
+  api.post('/geo/features', geoJson, async (req, res) => {
+    const user = geoEditor(res.locals.user);
+    const row = await saveFeature(geoInput.parse(req.body), user.id);
+    res.status(201).json(row);
+  });
+  api.put('/geo/features/:id', geoJson, async (req, res) => {
+    const user = geoEditor(res.locals.user);
+    const row = await saveFeature(geoInput.parse(req.body), user.id, z.uuid().parse(req.params.id));
+    res.json(row);
+  });
+  async function saveFeature(input: z.output<typeof geoInput>, editorId: string, id?: string) {
+    const contractorId = input.kind === 'ZONE' ? input.contractorId : null;
+    const data = { kind: input.kind, name: input.name, category: input.category, geometry: input.geometry,
+      ...bounds(input.geometry), contractorId, startMeter: input.kind === 'ROAD' ? input.startMeter : null, editorId };
+    return db.$transaction(async tx => {
+      if (contractorId && !await tx.user.findFirst({ where: { id: contractorId, role: 'CONTRACTOR' }, select: { id: true } })) {
+        throw new HttpError(422, 'Выберите подрядчика из справочника.');
+      }
+      let row;
+      if (id) {
+        if (!input.version) throw new HttpError(400, 'Укажите версию геообъекта.');
+        const { count } = await tx.geoFeature.updateMany({ where: { id, kind: input.kind, version: input.version }, data: { ...data, version: { increment: 1 } } });
+        if (!count) throw new HttpError(409, 'Обновите пространственный справочник перед редактированием.');
+        row = await tx.geoFeature.findUniqueOrThrow({ where: { id }, select: geoSelect });
+      } else row = await tx.geoFeature.create({ data, select: geoSelect });
+      await tx.geoDataset.upsert({ where: { id: 1 }, create: { id: 1 }, update: { revision: { increment: 1 } } });
+      return row;
+    });
+  }
+  api.get('/inspection-route', async (req, res) => {
+    const user = inspector(res.locals.user);
+    const start = z.object({ latitude: latitude.default(56.129), longitude: longitude.default(40.407) }).parse(req.query);
+    const points = await db.defect.findMany({
+      where: { inspectorId: user.id, status: 'ACCEPTED' }, take: 101, orderBy: { id: 'asc' },
+      select: { id: true, latitude: true, longitude: true, address: true },
+    });
+    res.json({ start, points: inspectionRoute(points.slice(0, 100), start), limited: points.length > 100 });
   });
   api.get('/stats', async (req, res) => {
     inspector(res.locals.user);
@@ -155,7 +212,7 @@ export function createApi(db: PrismaClient, secret: string) {
     }));
   });
   api.get('/contractors', async (_req, res) => {
-    inspector(res.locals.user);
+    if (res.locals.user.role !== 'GIS') inspector(res.locals.user);
     res.json(await db.user.findMany({ where: { role: 'CONTRACTOR' }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }));
   });
   api.patch('/reports/:id/inspector', express.json({ limit: '8kb' }), async (req, res) => {
