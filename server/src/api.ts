@@ -112,11 +112,18 @@ export function createApi(db: PrismaClient, secret: string) {
   });
   api.get('/stats', async (req, res) => {
     inspector(res.locals.user);
-    const { district } = z.object({ district: z.string().min(1).max(60).optional() }).parse(req.query);
-    const area = district ? { districtId: district === 'unassigned' ? null : district } : {};
+    const { district, days } = z.object({
+      district: z.string().min(1).max(60).optional(),
+      days: z.enum(['7', '30']).optional(),
+    }).parse(req.query);
+    const now = new Date();
+    const area: Prisma.DefectWhereInput = {
+      districtId: district === 'unassigned' ? null : district,
+      createdAt: days ? { gte: new Date(now.getTime() - Number(days) * 86_400_000) } : undefined,
+    };
     const [rows, overdue, districts] = await Promise.all([
       db.defect.groupBy({ by: ['status'], where: area, _count: { _all: true } }),
-      db.task.count({ where: { defect: area, completedAt: null, deadline: { lt: new Date() } } }),
+      db.task.count({ where: { defect: area, completedAt: null, deadline: { lt: now } } }),
       db.district.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     ]);
     res.json({ counts: Object.fromEntries(rows.map(row => [row.status, row._count._all])), overdue, districts });

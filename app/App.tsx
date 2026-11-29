@@ -1,3 +1,4 @@
+import { sessionSchema, userSchema } from './src/contracts';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
@@ -6,8 +7,9 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import HelpScreen from './screens/HelpScreen';
-import { api, ApiError, message, onExpiredSession, type Session, type User } from './src/api';
-import { Dashboard, ReportDetailScreen } from './src/reports';
+import { api, ApiError, message, onExpiredSession, type Session } from './src/api';
+import { Dashboard } from './src/dashboard';
+import { ReportDetailScreen } from './src/reports';
 import { NewReport } from './src/new-report';
 import { Button, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
@@ -28,7 +30,7 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
     setError('');
     try {
       const credentials = { email: email.trim(), password };
-      await onSession(await api<Session>(register ? '/auth/register' : '/auth/login', undefined, 'POST',
+      await onSession(await api(sessionSchema, register ? '/auth/register' : '/auth/login', undefined, 'POST',
         register ? { ...credentials, name: name.trim() } : credentials));
     } catch (failure) {
       setError(message(failure));
@@ -67,7 +69,7 @@ function RoadMonitor() {
     setError('');
     try {
       const token = await SecureStore.getItemAsync(tokenKey);
-      if (token) setSession({ token, user: await api<User>('/me', token) });
+      if (token) setSession({ token, user: await api(userSchema, '/me', token) });
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
         await SecureStore.deleteItemAsync(tokenKey).catch(() => {});

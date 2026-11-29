@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { createApi } from '../src/api.ts';
 
-test('REST: заявки, гонки, доступ и целостность истории', async t => {
+async function setup(t: TestContext) {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) throw new Error('Укажите TEST_DATABASE_URL отдельной тестовой базы с применёнными миграциями.');
   if (url === process.env.DATABASE_URL) throw new Error('Тестовая база должна отличаться от рабочей.');
@@ -62,6 +62,17 @@ test('REST: заявки, гонки, доступ и целостность и�
     requestKey: randomUUID(), typeId: type.id, districtId: district.id, address: 'ул. Горького, 59',
     latitude: 56.12, longitude: 40.4, description: 'Выбоина возле остановки', photo,
   };
+  return { db, request, resident, other, inspector, input, photo, password, emails, nextInspector, district };
+}
+
+async function submit({ request, resident, input }: Awaited<ReturnType<typeof setup>>) {
+  const response = await request('/reports', 'POST', resident, input);
+  assert.equal(response.status, 201);
+  return response.json();
+}
+
+test('REST: повторная отправка и изоляция данных заявки', async t => {
+  const { request, input, resident, other } = await setup(t);
   const attempts = await Promise.all(Array.from({ length: 2 }, () => request('/reports', 'POST', resident, input)));
   assert.deepEqual(attempts.map(response => response.status).sort(), [200, 201]);
   const [report, repeated] = await Promise.all(attempts.map(response => response.json()));
@@ -72,6 +83,17 @@ test('REST: заявки, гонки, доступ и целостность и�
   assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', other)).status, 404);
   assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', resident)).status, 200);
   assert.equal((await request('/reports', 'POST', resident, { ...input, description: 'Иное описание дефекта' })).status, 409);
+  const keyPath = `/reports/request/${input.requestKey}`;
+  assert.deepEqual(await (await request(keyPath, 'GET', resident)).json(), { id: report.id });
+  assert.equal((await request(keyPath, 'GET', other)).status, 404);
+
+});
+
+test('REST: полный цикл, конкурентное принятие и обратная связь', async t => {
+  const fixture = await setup(t);
+  const { request, resident, other, inspector, photo } = fixture;
+  const report = await submit(fixture);
+  const path = `/reports/${report.id}`;
   const update = (token: string, payload: object) => request(`${path}/status`, 'PATCH', token, payload);
   assert.equal((await update(resident, { status: 'ACCEPTED', version: 1 })).status, 403);
   const approvals = await Promise.all(Array.from({ length: 2 }, () => update(inspector, { status: 'ACCEPTED', version: 1 })));
@@ -105,10 +127,13 @@ test('REST: заявки, гонки, доступ и целостность и�
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 3);
-  const keyPath = `/reports/request/${input.requestKey}`;
-  assert.deepEqual(await (await request(keyPath, 'GET', resident)).json(), { id: report.id });
-  assert.equal((await request(keyPath, 'GET', other)).status, 404);
+});
 
+test('REST: передача ответственному и аналитика по району и периоду', async t => {
+  const fixture = await setup(t);
+  const { db, request, resident, inspector, nextInspector, district, emails, password, input } = fixture;
+  const report = await submit(fixture);
+  await db.defect.update({ where: { id: report.id }, data: { createdAt: new Date(Date.now() - 40 * 86_400_000) } });
   const newReport = await (await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID() })).json();
   const handoff = `/reports/${newReport.id}`;
   assert.equal((await request(`${handoff}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
@@ -126,6 +151,9 @@ test('REST: заявки, гонки, доступ и целостность и�
   const stats = `/stats?district=${district.id}`;
   assert.equal((await request(stats, 'GET', resident)).status, 403);
   const dashboard = await (await request(stats, 'GET', inspector)).json();
-  assert.deepEqual(dashboard.counts, { ACCEPTED: 1, COMPLETED: 1 });
+  assert.deepEqual(dashboard.counts, { ACCEPTED: 1, PENDING: 1 });
   assert.equal(dashboard.overdue, 0);
+  const recent = await (await request(stats + '&days=7', 'GET', inspector)).json();
+  assert.deepEqual(recent.counts, { ACCEPTED: 1 });
+  assert.equal((await request(stats + '&days=90', 'GET', inspector)).status, 400);
 });

@@ -196,6 +196,11 @@ def run():
     find("Срок работ", scroll=-5)
     screenshot("04-inspection")
     back()
+    tap("Профиль")
+    find("Сводка по заявкам")
+    tap("7 дней", scroll=2)
+    find("Всего: 1", scroll=2)
+    screenshot("04b-statistics")
     logout()
 
     print("05 Confirm the map marker opens the completed report as resident.")
