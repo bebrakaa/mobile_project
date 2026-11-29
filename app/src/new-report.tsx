@@ -3,11 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Text, View } from 'react-native';
 import { api, ApiError, message, type Catalog, type Point, type ReportDetail, type Session } from './api';
 import { ReportMap } from './map';
 import { selectPhoto } from './photo';
+import { deliverDraft } from './draft-delivery';
 import { Button, Choice, Field, Loading, PageView, ui } from './ui';
 
 type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
@@ -24,6 +25,7 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
   const [error, setError] = useState('');
   const [fields, setFields] = useState<string[]>([]);
   const [center, setCenter] = useState<Point | null>(null);
+  const submitting = useRef(false);
 
   function set<K extends keyof Draft>(field: K, value: Draft[K]) {
     setDraft(old => ({ ...old, [field]: value }));
@@ -72,16 +74,22 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
       if (!image) return;
       const file = new File(Paths.document, `report-${draft.requestKey}-${randomUUID()}.jpg`);
       new File(image.uri).copy(file);
-      if (draft.photo) {
-        const previous = new File(draft.photo);
-        if (previous.exists) previous.delete();
+      try { await AsyncStorage.setItem(key, JSON.stringify({ ...draft, photo: file.uri })); }
+      catch (failure) {
+        try { file.delete(); } catch { /* The previous photo is still attached. */ }
+        throw failure;
       }
       set('photo', file.uri);
+      if (draft.photo) {
+        try { const previous = new File(draft.photo); if (previous.exists) previous.delete(); }
+        catch { /* The replacement is saved. */ }
+      }
     } catch (failure) { setError(message(failure)); }
     finally { setAuxBusy(false); }
   }
 
   async function submit() {
+    if (submitting.current || auxBusy) return;
     const latitude = coordinate(draft.latitude);
     const longitude = coordinate(draft.longitude);
     const invalid = [
@@ -91,6 +99,7 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     ].filter((field): field is string => typeof field === 'string');
     setFields(invalid);
     if (invalid.length) { setError('Проверьте отмеченные поля.'); return; }
+    submitting.current = true;
     setBusy(true);
     setError('');
     async function finish(id: number, file: File) {
@@ -103,46 +112,40 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     }
     try {
       const file = new File(draft.photo);
-      if (!file.exists) {
-        if (draft.pending) {
-          try {
-            const result = await api(reportIdSchema, `/reports/request/${draft.requestKey}`, session.token);
-            await finish(result.id, file);
-            return;
-          } catch (failure) {
-            if (!(failure instanceof ApiError && failure.status === 404)) throw failure;
-          }
+      const id = await deliverDraft(Boolean(draft.pending), async () => {
+        try { return (await api(reportIdSchema, `/reports/request/${draft.requestKey}`, session.token)).id; }
+        catch (failure) {
+          if (failure instanceof ApiError && failure.status === 404) return undefined;
+          throw failure;
         }
-        setDraft(old => ({ ...old, pending: false, photo: '' }));
-        setFields(['photo']);
-        throw new Error('Файл фотографии недоступен. Приложите фото снова.');
-      }
-      const photo = await file.base64();
-      const pending = { ...draft, pending: true };
-      await AsyncStorage.setItem(key, JSON.stringify(pending));
-      setDraft(pending);
-      try {
+      }, async () => {
+        if (!file.exists) {
+          setDraft(old => ({ ...old, pending: false, photo: '' }));
+          setFields(['photo']);
+          throw new Error('Файл фотографии недоступен. Приложите фото снова.');
+        }
+        const photo = await file.base64();
+        const pending = { ...draft, pending: true };
+        await AsyncStorage.setItem(key, JSON.stringify(pending));
+        setDraft(pending);
         const created = await api(reportDetailSchema, '/reports', session.token, 'POST', {
           requestKey: draft.requestKey, typeId: draft.typeId, districtId: draft.districtId || undefined,
           description: draft.description, address: draft.address, latitude, longitude, photo,
         });
-        await finish(created.id, file);
-      } catch (failure) {
-        if (!(failure instanceof ApiError && failure.status === 409)) throw failure;
-        const result = await api(reportIdSchema, `/reports/request/${draft.requestKey}`, session.token);
-        await finish(result.id, file);
-      }
+        return created.id;
+      });
+      await finish(id, file);
     } catch (failure) {
       setError(message(failure));
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500 && failure.status !== 409) {
         setFields(failure.fields);
         setDraft(old => ({ ...old, pending: false }));
       }
-    } finally { setBusy(false); }
+    } finally { submitting.current = false; setBusy(false); }
   }
 
   if (!ready) return <PageView><Loading /></PageView>;
-  const locked = busy || draft.pending;
+  const locked = busy || auxBusy || draft.pending;
   const errorFor = (field: string, hint: string) => fields.includes(field) ? hint : undefined;
   return <PageView>
     <Text style={ui.title}>Что случилось?</Text>

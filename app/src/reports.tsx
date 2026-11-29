@@ -1,7 +1,7 @@
 import { nearbySchema, reportDetailSchema } from './contracts';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Text, View } from 'react-native';
-import { api, baseUrl, localDate, message, statuses, type NearbyReport, type ReportDetail, type Session } from './api';
+import { api, ApiError, baseUrl, localDate, message, statuses, type NearbyReport, type ReportDetail, type Session } from './api';
 import { ReportRating } from './feedback';
 import { Assignment, shareInspection } from './assignment';
 import { InspectorActions } from './inspector-actions';
@@ -17,19 +17,39 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   const [nearby, setNearby] = useState<NearbyReport[]>();
   const [activePhoto, setActivePhoto] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const request = useRef(0);
   const inspector = session.user.role === 'INSPECTOR';
   const contractor = session.user.role === 'CONTRACTOR';
   const moderator = session.user.role === 'MODERATOR';
   const issuer = session.user.role === 'ENGINEER' || session.user.role === 'ADMIN';
 
   async function load() {
+    const current = ++request.current;
     setLoading(true);
     setError('');
-    try { setReport(await api(reportDetailSchema, `/reports/${id}`, session.token)); }
-    catch (failure) { setError(message(failure)); }
-    finally { setLoading(false); }
+    try {
+      const result = await api(reportDetailSchema, `/reports/${id}`, session.token);
+      if (current === request.current) setReport(result);
+    } catch (failure) {
+      if (current !== request.current) return;
+      if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+        setReport(undefined);
+        setActivePhoto(undefined);
+        setNearby(undefined);
+      }
+      setError(message(failure));
+    } finally { if (current === request.current) setLoading(false); }
   }
-  useEffect(() => { void load(); }, [id, session.token]);
+  useEffect(() => {
+    void load();
+    return () => { request.current += 1; };
+  }, [id, session.token]);
+  function applyUpdate(next: ReportDetail) {
+    request.current += 1;
+    setLoading(false);
+    setError('');
+    setReport(current => current && current.version > next.version ? current : next);
+  }
   const mayEdit = report && inspector && (!report.inspector || report.inspector.id === session.user.id);
   const revisions = report?.task?.revisions ?? [];
   const editOrder = report && issuer && (report.status === 'INSPECTED' || (revisions.length > 0 && ['ASSIGNED', 'IN_PROGRESS'].includes(report.status)));
@@ -76,15 +96,15 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
-      {moderator && report.status === 'PENDING' && <ModerationActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
-      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {moderator && report.status === 'PENDING' && <ModerationActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && !contractor && <WorkOrderHistory revisions={revisions} />}
-      {editOrder && <WorkOrderEditor key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
-      {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
-      {contractor && <ContractorActions key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+      {editOrder && <WorkOrderEditor key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {contractor && <ContractorActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && contractor && <WorkOrderHistory revisions={revisions} />}
       {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
-        <Assignment key={report.version} report={report} token={session.token} onUpdated={setReport} onRefresh={load} />}
+        <Assignment key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {moderator && report.status === 'PENDING' && <View style={ui.card}>
         <Text style={ui.heading}>Заявки рядом</Text>
         <Button label="Проверить дубликаты" secondary onPress={() => void api(nearbySchema, `/reports/${id}/nearby`, session.token)
