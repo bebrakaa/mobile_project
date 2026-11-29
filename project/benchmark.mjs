@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { performance } from 'node:perf_hooks';
+import { crc32, deflateSync } from 'node:zlib';
 import { createApi } from '../server/src/api.ts';
 import { inspectionPriority } from '../server/src/workflow.ts';
 
@@ -24,12 +25,52 @@ const requestCount = 120;
 const concurrency = 8;
 let server;
 
+function fixtureImage() {
+  function chunk(name, contents) {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(contents.length);
+    header.write(name, 4);
+    const checksum = Buffer.alloc(4);
+    checksum.writeUInt32BE(crc32(Buffer.concat([header.subarray(4), contents])));
+    return Buffer.concat([header, contents, checksum]);
+  }
+  const width = 640;
+  const height = 360;
+  const stride = width * 3 + 1;
+  const pixels = randomBytes(stride * height);
+  for (let row = 0; row < height; row++) pixels[row * stride] = 0;
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function measure(name, operation, count = requestCount) {
+  const timings = [];
+  for (let i = 0; i < count; i += concurrency) {
+    const batch = Array.from({ length: Math.min(concurrency, count - i) }, async (_, offset) => {
+      const start = performance.now();
+      await operation(i + offset);
+      return performance.now() - start;
+    });
+    timings.push(...await Promise.all(batch));
+  }
+  timings.sort((a, b) => a - b);
+  return { operation: name, requests: count,
+    p50Ms: Number(timings[Math.ceil(count * .5) - 1].toFixed(1)),
+    p95Ms: Number(timings[Math.ceil(count * .95) - 1].toFixed(1)), maxMs: Number(timings.at(-1).toFixed(1)) };
+}
+
 try {
   const passwordHash = await bcrypt.hash(password, 12);
   const inspector = await db.user.create({
     data: { email, name: 'Инспектор тестового стенда', role: 'INSPECTOR', passwordHash },
   });
   const analyst = await db.user.create({ data: { email: `analyst-${email}`, name: 'Аналитик тестового стенда', role: 'ANALYST', passwordHash } });
+  const resident = await db.user.create({ data: { email: `resident-${email}`, name: 'Житель тестового стенда', passwordHash } });
   const districtIds = Array.from({ length: 5 }, (_, i) => `${key}-${i}`);
   await db.district.createMany({ data: districtIds.map((id, i) => ({ id, name: `Тестовый район ${i + 1}` })) });
   await db.defectType.create({ data: { id: key, label: 'Тестовое покрытие', weight: 2 } });
@@ -63,7 +104,7 @@ try {
     if (!response.ok) throw new Error(`Не удалось войти на стенд. HTTP ${response.status}`);
     return (await response.json()).token;
   }
-  const [token, reportsToken] = await Promise.all([login(email), login(analyst.email)]);
+  const [token, reportsToken, residentToken] = await Promise.all([login(email), login(analyst.email), login(resident.email)]);
   const sample = await db.defect.findFirstOrThrow({ where: { typeId: key }, select: { id: true } });
   const routes = [
     ['Реестр заявок', '/reports', token],
@@ -72,39 +113,55 @@ try {
     ['Аналитика по всему набору', '/analytics/summary', reportsToken],
   ];
   async function read(path, session) {
-    const start = performance.now();
-    const response = await fetch(base + path, { headers: { Authorization: `Bearer ${session}` } });
+    const response = await fetch(base + path, { signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${session}` } });
     if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
     await response.json();
-    return performance.now() - start;
   }
   const results = [];
   for (const [name, path, session] of routes) {
     for (let i = 0; i < 5; i++) await read(path, session);
-    const timings = [];
-    for (let i = 0; i < requestCount; i += concurrency) {
-      timings.push(...await Promise.all(Array.from({ length: concurrency }, () => read(path, session))));
-    }
-    timings.sort((a, b) => a - b);
-    results.push({
-      operation: name, requests: timings.length,
-      p50Ms: Number(timings[Math.ceil(timings.length * .5) - 1].toFixed(1)),
-      p95Ms: Number(timings[Math.ceil(timings.length * .95) - 1].toFixed(1)),
-      maxMs: Number(timings.at(-1).toFixed(1)),
-    });
+    results.push(await measure(name, () => read(path, session)));
   }
+  const image = fixtureImage();
+  const imageBase64 = image.toString('base64');
+  const inputs = Array.from({ length: 40 }, (_, index) => ({ requestKey: randomUUID(), typeId: key, districtId: districtIds[0],
+    description: 'Синтетическая заявка для замера записи', address: `Испытательная улица, ${index + 1}`,
+    latitude: 56.129, longitude: 40.407, photo: imageBase64 }));
+  const published = [];
+  async function submit(index, expectedStatus) {
+    const response = await fetch(`${base}/reports`, { method: 'POST', signal: AbortSignal.timeout(20_000),
+      headers: { Authorization: `Bearer ${residentToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(inputs[index]) });
+    if (response.status !== expectedStatus) throw new Error(`Подача: ожидается HTTP ${expectedStatus}, получен ${response.status}.`);
+    return response.json();
+  }
+  results.push(await measure('Подача заявки с PNG', async index => { published[index] = await submit(index, 201); }, inputs.length));
+  results.push(await measure('Повтор подачи с исходным ключом', async index => {
+    const report = await submit(index, 200);
+    if (report.id !== published[index].id) throw new Error('Сервер вернул новый идентификатор при повторе.');
+  }, inputs.length));
+  const residentCount = await db.defect.count({ where: { authorId: resident.id } });
+  if (residentCount !== inputs.length) throw new Error(`Ожидалось ${inputs.length} заявок, сохранено ${residentCount}.`);
+  results.push(await measure('Чтение защищённого фото', async index => {
+    const item = published[index % published.length];
+    const response = await fetch(`${base}/reports/${item.id}/photos/${item.photos[0].id}`, {
+      headers: { Authorization: `Bearer ${residentToken}` }, signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok || response.headers.get('content-type') !== 'image/png' || !image.equals(Buffer.from(await response.arrayBuffer()))) {
+      throw new Error('Сохранённая фотография отличается от исходного PNG.');
+    }
+  }));
   const ruleStart = performance.now();
   const factors = inspectionPriority(4, 3, 2, 12_000);
   const ruleMs = performance.now() - ruleStart;
   if (factors.total !== 14) throw new Error('Контрольные факторы дали неожиданный приоритет.');
-  console.log(JSON.stringify({ reportCount, concurrency, results, priorityExampleMs: Number(ruleMs.toFixed(3)) }, null, 2));
+  console.log(JSON.stringify({ reportCount, concurrency, imageBytes: image.length, residentCount, results, priorityExampleMs: Number(ruleMs.toFixed(3)) }, null, 2));
 } finally {
   if (server) await new Promise(resolve => server.close(resolve));
   try {
     await db.defect.deleteMany({ where: { typeId: key } });
     await db.defectType.deleteMany({ where: { id: key } });
     await db.district.deleteMany({ where: { id: { startsWith: `${key}-` } } });
-    await db.user.deleteMany({ where: { email: { in: [email, `analyst-${email}`] } } });
+    await db.user.deleteMany({ where: { email: { in: [email, `analyst-${email}`, `resident-${email}`] } } });
   } finally {
     await db.$disconnect();
   }
