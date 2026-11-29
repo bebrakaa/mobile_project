@@ -1,10 +1,10 @@
-﻿param([Parameter(Mandatory = $true)][string]$PostgresBin)
+﻿param([Parameter(Mandatory = $true)][string]$PostgresBin, [switch]$EnablePush)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$state = Join-Path $repo '.local/manual-api'
+$state = Join-Path $repo $(if ($EnablePush) { '.local/push-api' } else { '.local/manual-api' })
 $data = Join-Path $state 'postgres'
-$dbPort = 55441
+$dbPort = if ($EnablePush) { 55442 } else { 55441 }
 $pgCtl = Join-Path $PostgresBin 'pg_ctl.exe'
 $initDb = Join-Path $PostgresBin 'initdb.exe'
 if (!(Test-Path -LiteralPath $pgCtl) -or !(Test-Path -LiteralPath $initDb)) {
@@ -49,6 +49,7 @@ try {
     $env:JWT_SECRET = $secrets[1]
     $env:HOST = '127.0.0.1'
     $env:PORT = '4000'
+    $env:PUSH_ENABLED = if ($EnablePush) { '1' } else { '0' }
     npm.cmd ci --no-audit --no-fund
     Confirm-ExitCode $LASTEXITCODE 'Не удалось установить зависимости'
     npm.cmd run generate
