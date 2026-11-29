@@ -5,11 +5,13 @@ import helmet from 'helmet';
 import jwt from 'jsonwebtoken';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reassignReport, reportDetails, summary, visibleTo, type Viewer } from './reports.ts';
-import { loginInput, registerInput, reportInput, status, transitionInput, workOrderInput, workResultInput } from './validation.ts';
+import { changeStatus, createReport, HttpError, nearbyReports, rateReport, reassignReport, reportDetails, saveInspection, summary, visibleTo, type Viewer } from './reports.ts';
+import { inspectionInput, loginInput, registerInput, reportInput, status, transitionInput, workOrderInput, workResultInput } from './validation.ts';
 import { deadlineState } from './workflow.ts';
 import { issueOrder, performOrder } from './work-orders.ts';
 import { bounds, geoInput, geoSelect, inspectionRoute } from './geo.ts';
+import { createAdministration } from './administration.ts';
+import { appendAudit } from './audit.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
@@ -29,10 +31,16 @@ export function createApi(db: PrismaClient, secret: string) {
   const api = express.Router();
   const auth = express.Router();
   const authLimit = rateLimit({ windowMs: 15 * 60_000, limit: 30, message: { message: 'Слишком много попыток. Попробуйте позже.' } });
-  const session = (user: Viewer & { name: string; email: string }) => ({
-    user,
-    token: jwt.sign({}, secret, { subject: user.id, expiresIn: '12h', algorithm: 'HS256', issuer: 'road-monitor' }),
-  });
+  async function session(user: Viewer & { name: string; email: string }) {
+    const expiresAt = new Date(Date.now() + 12 * 3_600_000);
+    const active = await db.$transaction(async tx => {
+      const [row] = await tx.$queryRaw<{ blockedAt: Date | null }[]>`SELECT "blockedAt" FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+      if (!row || row.blockedAt) throw new HttpError(403, 'Учётная запись заблокирована.');
+      await tx.authSession.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date() } } });
+      return tx.authSession.create({ data: { userId: user.id, expiresAt }, select: { id: true } });
+    });
+    return { user, token: jwt.sign({}, secret, { subject: user.id, jwtid: active.id, expiresIn: '12h', algorithm: 'HS256', issuer: 'road-monitor' }) };
+  }
 
   auth.use(authLimit, express.json({ limit: '8kb' }));
   auth.post('/register', async (req, res) => {
@@ -41,7 +49,7 @@ export function createApi(db: PrismaClient, secret: string) {
       const user = await db.user.create({
         data: { ...fields, passwordHash: await bcrypt.hash(password, 12) }, select: publicUser,
       });
-      res.status(201).json(session(user));
+      res.status(201).json(await session(user));
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new HttpError(409, 'Этот адрес уже зарегистрирован.');
@@ -56,7 +64,7 @@ export function createApi(db: PrismaClient, secret: string) {
     const matches = await bcrypt.compare(password, row?.passwordHash ?? missingUserHash);
     if (!row || !matches || Buffer.byteLength(password) > 72) throw new HttpError(401, 'Неверный email или пароль.');
     const { passwordHash: _hash, ...user } = row;
-    res.json(session(user));
+    res.json(await session(user));
   });
 
   app.use('/api/auth', auth);
@@ -65,16 +73,26 @@ export function createApi(db: PrismaClient, secret: string) {
     const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
     if (!token) throw new HttpError(401, 'Войдите в аккаунт.');
     let id: string | undefined;
+    let sessionId: string | undefined;
     try {
       const payload = jwt.verify(token, secret, { algorithms: ['HS256'], issuer: 'road-monitor' });
-      if (typeof payload !== 'string') id = payload.sub;
+      if (typeof payload !== 'string') { id = payload.sub; sessionId = payload.jti; }
     } catch {
       throw new HttpError(401, 'Сеанс завершён. Войдите снова.');
     }
-    const user = id && await db.user.findUnique({ where: { id }, select: publicUser });
-    if (!user) throw new HttpError(401, 'Войдите в аккаунт.');
-    res.locals.user = user;
+    const active = id && sessionId && await db.authSession.findFirst({
+      where: { id: sessionId, userId: id, expiresAt: { gt: new Date() }, user: { blockedAt: null } },
+      select: { id: true, user: { select: publicUser } },
+    });
+    if (!active) throw new HttpError(401, 'Сеанс завершён. Войдите снова.');
+    res.locals.user = active.user;
+    res.locals.sessionId = active.id;
     next();
+  });
+  api.use('/admin', createAdministration(db));
+  api.post('/logout', async (_req, res) => {
+    await db.authSession.deleteMany({ where: { id: res.locals.sessionId, userId: res.locals.user.id } });
+    res.sendStatus(204);
   });
 
   function inspector(user: Viewer) {
@@ -89,6 +107,11 @@ export function createApi(db: PrismaClient, secret: string) {
 
   function geoEditor(user: Viewer) {
     if (user.role !== 'GIS') throw new HttpError(403, 'Изменение геоданных доступно ГИС-специалисту.');
+    return user;
+  }
+
+  function issuer(user: Viewer) {
+    if (user.role !== 'ENGINEER' && user.role !== 'ADMIN') throw new HttpError(403, 'Выдача наряда доступна инженеру и администрации.');
     return user;
   }
 
@@ -150,7 +173,7 @@ export function createApi(db: PrismaClient, secret: string) {
   const geoJson = express.json({ limit: '64kb' });
   api.post('/geo/features', geoJson, async (req, res) => {
     const user = geoEditor(res.locals.user);
-    const row = await saveFeature(geoInput.parse(req.body), user.id);
+      const row = await saveFeature(geoInput.parse(req.body), user.id);
     res.status(201).json(row);
   });
   api.put('/geo/features/:id', geoJson, async (req, res) => {
@@ -161,7 +184,8 @@ export function createApi(db: PrismaClient, secret: string) {
   async function saveFeature(input: z.output<typeof geoInput>, editorId: string, id?: string) {
     const contractorId = input.kind === 'ZONE' ? input.contractorId : null;
     const data = { kind: input.kind, name: input.name, category: input.category, geometry: input.geometry,
-      ...bounds(input.geometry), contractorId, startMeter: input.kind === 'ROAD' ? input.startMeter : null, editorId };
+      ...bounds(input.geometry), contractorId, startMeter: input.kind === 'ROAD' ? input.startMeter : null,
+      roadWeight: input.kind === 'ROAD' ? input.roadWeight : null, traffic: input.kind === 'ROAD' ? input.traffic : null, editorId };
     return db.$transaction(async tx => {
       if (contractorId && !await tx.user.findFirst({ where: { id: contractorId, role: 'CONTRACTOR' }, select: { id: true } })) {
         throw new HttpError(422, 'Выберите подрядчика из справочника.');
@@ -174,6 +198,7 @@ export function createApi(db: PrismaClient, secret: string) {
         row = await tx.geoFeature.findUniqueOrThrow({ where: { id }, select: geoSelect });
       } else row = await tx.geoFeature.create({ data, select: geoSelect });
       await tx.geoDataset.upsert({ where: { id: 1 }, create: { id: 1 }, update: { revision: { increment: 1 } } });
+      await appendAudit(tx, editorId, id ? 'GEOMETRY_UPDATED' : 'GEOMETRY_CREATED', `geo:${row.id}`, { kind: row.kind, name: row.name, version: row.version });
       return row;
     });
   }
@@ -187,7 +212,8 @@ export function createApi(db: PrismaClient, secret: string) {
     res.json({ start, points: inspectionRoute(points.slice(0, 100), start), limited: points.length > 100 });
   });
   api.get('/stats', async (req, res) => {
-    inspector(res.locals.user);
+    const user: Viewer = res.locals.user;
+    if (!['INSPECTOR', 'ANALYST', 'ADMIN'].includes(user.role)) throw new HttpError(403, 'Сводка доступна инспектору, аналитику и администрации.');
     const { district, days } = z.object({
       district: z.string().min(1).max(60).optional(),
       days: z.enum(['7', '30']).optional(),
@@ -205,15 +231,16 @@ export function createApi(db: PrismaClient, secret: string) {
     res.json({ counts: Object.fromEntries(rows.map(row => [row.status, row._count._all])), overdue, districts });
   });
   api.get('/inspectors', async (_req, res) => {
-    const user = inspector(res.locals.user);
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'MODERATOR') inspector(user);
     res.json(await db.user.findMany({
-      where: { role: 'INSPECTOR', id: { not: user.id } },
+      where: { role: 'INSPECTOR', blockedAt: null, id: { not: user.id } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true },
     }));
   });
   api.get('/contractors', async (_req, res) => {
-    if (res.locals.user.role !== 'GIS') inspector(res.locals.user);
-    res.json(await db.user.findMany({ where: { role: 'CONTRACTOR' }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }));
+    if (res.locals.user.role !== 'GIS') issuer(res.locals.user);
+    res.json(await db.user.findMany({ where: { role: 'CONTRACTOR', blockedAt: null }, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }));
   });
   api.patch('/reports/:id/inspector', express.json({ limit: '8kb' }), async (req, res) => {
     const user = inspector(res.locals.user);
@@ -269,7 +296,8 @@ export function createApi(db: PrismaClient, secret: string) {
     res.json({ id: row.id });
   });
   api.get('/reports/:id/nearby', async (req, res) => {
-    inspector(res.locals.user);
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'MODERATOR') throw new HttpError(403, 'Модератор проверяет дубликаты.');
     res.json(await nearbyReports(db, idInput.parse(req.params.id)));
   });
   api.get('/reports/:id/photos/:photoId', async (req, res) => {
@@ -283,9 +311,15 @@ export function createApi(db: PrismaClient, secret: string) {
 
   const json = express.json({ limit: '6mb' });
   api.put('/reports/:id/work', express.json({ limit: '8kb' }), async (req, res) => {
-    const user = inspector(res.locals.user);
+    const user = issuer(res.locals.user);
     const id = idInput.parse(req.params.id);
     await issueOrder(db, id, user, workOrderInput.parse(req.body));
+    res.json(await reportDetails(db, id, user));
+  });
+  api.put('/reports/:id/inspection', json, async (req, res) => {
+    const user = inspector(res.locals.user);
+    const id = idInput.parse(req.params.id);
+    await saveInspection(db, id, user.id, inspectionInput.parse(req.body));
     res.json(await reportDetails(db, id, user));
   });
   api.post('/reports/:id/work/accept', express.json({ limit: '1kb' }), async (req, res) => {
@@ -309,9 +343,10 @@ export function createApi(db: PrismaClient, secret: string) {
     res.status(result.created ? 201 : 200).json(await reportDetails(db, result.id, user));
   });
   api.patch('/reports/:id/status', json, async (req, res) => {
-    const user = inspector(res.locals.user);
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'MODERATOR' && user.role !== 'INSPECTOR') throw new HttpError(403, 'Изменение статуса недоступно для этой роли.');
     const id = idInput.parse(req.params.id);
-    await changeStatus(db, id, user.id, transitionInput.parse(req.body));
+    await changeStatus(db, id, user, transitionInput.parse(req.body));
     res.json(await reportDetails(db, id, user));
   });
 

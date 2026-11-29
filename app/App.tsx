@@ -1,4 +1,4 @@
-import { sessionSchema, userSchema } from './src/contracts';
+import { emptySchema, sessionSchema, userSchema } from './src/contracts';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
@@ -13,10 +13,11 @@ import { Dashboard } from './src/dashboard';
 import { ReportDetailScreen } from './src/reports';
 import { NewReport } from './src/new-report';
 import { GeoEditor } from './src/geo-editor';
+import { Administrator } from './src/administrator';
 import { disablePush, pushAvailable } from './src/push';
 import { Button, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
-type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined };
+type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined };
 const Stack = createNativeStackNavigator<Routes>();
 const tokenKey = 'road-monitor-session';
 
@@ -99,7 +100,10 @@ function RoadMonitor() {
   useEffect(() => { void restore(); }, []);
 
   async function logout(unregister = true) {
-    if (unregister && session && pushAvailable) await disablePush(session);
+    if (unregister && session) {
+      if (pushAvailable) await disablePush(session);
+      await api(emptySchema, '/logout', session.token, 'POST');
+    }
     await SecureStore.deleteItemAsync(tokenKey);
     if (pushAvailable) clearLastNotificationResponse();
     setReady(false);
@@ -128,7 +132,8 @@ function RoadMonitor() {
       <Stack.Screen name="Home" options={{ title: 'Дорожный монитор' }}>
         {({ navigation }) => session.user.role === 'GIS' ? <GeoEditor session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')} /> :
           <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
-          onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })} />}
+          onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })}
+          onAdmin={() => navigation.navigate('Admin')} />}
       </Stack.Screen>
       {resident && <Stack.Screen name="New" options={{ title: 'Новая заявка' }}>
         {({ navigation }) => <NewReport session={session} onCreated={id => navigation.replace('Report', { id })} />}
@@ -139,6 +144,9 @@ function RoadMonitor() {
       <Stack.Screen name="Help" options={{ headerShown: false }}>
         {({ navigation }) => <SafeAreaView style={ui.page}><HelpScreen onClose={() => navigation.goBack()} /></SafeAreaView>}
       </Stack.Screen>
+      {session.user.role === 'ADMIN' && <Stack.Screen name="Admin" options={{ title: 'Управление доступом' }}>
+        {() => <Administrator session={session} />}
+      </Stack.Screen>}
     </Stack.Navigator>
   </NavigationContainer>;
 }

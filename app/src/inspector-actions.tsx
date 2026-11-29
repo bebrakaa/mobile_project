@@ -36,19 +36,14 @@ export function InspectorActions({ report, token, onUpdated, onRefresh }: {
     catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
-  if (!['PENDING', 'IN_PROGRESS', 'REVIEW'].includes(report.status) || (report.status === 'IN_PROGRESS' && report.task?.contractor)) return null;
+  if (!['IN_PROGRESS', 'REVIEW'].includes(report.status) || (report.status === 'IN_PROGRESS' && report.task?.contractor)) return null;
   const disabled = busy || stale;
   const sectionTitle: Partial<Record<Status, string>> = {
-    PENDING: 'Проверка заявки', IN_PROGRESS: 'Результат работ', REVIEW: 'Приёмка работ',
+    IN_PROGRESS: 'Результат работ', REVIEW: 'Приёмка работ',
   };
   return <View style={ui.card}>
     <Text style={ui.heading}>{sectionTitle[report.status]}</Text>
-    <Field label={report.status === 'PENDING' ? 'Комментарий / причина отклонения' : 'Комментарий к результату'} value={note} onChangeText={setNote} multiline maxLength={1500} editable={!disabled} />
-    {report.status === 'PENDING' && <>
-      <Button label="Принять заявку" disabled={disabled} onPress={() => void update('ACCEPTED')} />
-      <Button label="Отклонить заявку" secondary disabled={disabled || note.trim().length < 3}
-        onPress={() => confirm('REJECTED', 'Отклонить заявку?', 'Житель увидит указанную причину.')} />
-    </>}
+    <Field label="Комментарий к результату" value={note} onChangeText={setNote} multiline maxLength={1500} editable={!disabled} />
     {report.status === 'IN_PROGRESS' && <>
       {photo && <Image source={{ uri: photo.uri }} style={{ height: 150, width: '100%' }} accessibilityLabel="Фото результата" />}
       <View style={ui.row}><Button label="Снять фото" secondary disabled={disabled} onPress={() => void attach(true)} />

@@ -67,6 +67,7 @@ export function Choice({ label, selected, disabled, onPress }: {
 export function Badge({ status }: { status: Status }) {
   const palette: Record<Status, [string, string]> = {
     PENDING: ['#F8E9D6', '#75400E'], ACCEPTED: ['#E8EFF8', '#264772'],
+    INSPECTED: ['#EFF0DF', '#545E21'],
     ASSIGNED: ['#F3E6F0', '#6F365E'],
     IN_PROGRESS: ['#E6F1F5', '#174F64'], REVIEW: ['#EEE8F6', '#50346E'],
     COMPLETED: ['#E6F1E9', '#285A47'], REJECTED: ['#F9E8E3', '#A12D24'],

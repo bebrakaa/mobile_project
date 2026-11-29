@@ -6,7 +6,8 @@ test('авторизация требует поддерживаемую рол�
   const user = { id: 'one', name: 'Житель', email: 'resident@example.test', role: 'RESIDENT' };
   assert.equal(sessionSchema.safeParse({ token: 'signed-token', user }).success, true);
   assert.equal(sessionSchema.safeParse({ token: '', user }).success, false);
-  assert.equal(sessionSchema.safeParse({ token: 'signed-token', user: { ...user, role: 'ADMIN' } }).success, false);
+  assert.equal(sessionSchema.safeParse({ token: 'signed-token', user: { ...user, role: 'ADMIN' } }).success, true);
+  assert.equal(sessionSchema.safeParse({ token: 'signed-token', user: { ...user, role: 'SUPERUSER' } }).success, false);
 });
 
 test('карточка принимает nullable-поля, отклоняет неизвестный статус и плохие координаты', () => {

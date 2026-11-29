@@ -7,8 +7,12 @@ export const baseUrl = (process.env.EXPO_PUBLIC_API_URL
   || (__DEV__ ? (Platform.OS === 'android' ? 'http://10.0.2.2:4000' : 'http://localhost:4000') : '')).replace(/\/+$/, '');
 
 export const statuses: Record<Status, string> = {
-  PENDING: 'На модерации', ACCEPTED: 'Принята', ASSIGNED: 'Назначена подрядчику', IN_PROGRESS: 'В работе',
+  PENDING: 'На модерации', ACCEPTED: 'Принята', INSPECTED: 'Осмотрена', ASSIGNED: 'Назначена подрядчику', IN_PROGRESS: 'В работе',
   REVIEW: 'На приёмке', COMPLETED: 'Выполнена', REJECTED: 'Отклонена',
+};
+export const roleLabels = {
+  RESIDENT: 'Житель', MODERATOR: 'Модератор', INSPECTOR: 'Инспектор', ENGINEER: 'Инженер', CONTRACTOR: 'Подрядчик',
+  ANALYST: 'Аналитик', ADMIN: 'Администрация', GIS: 'ГИС-специалист', ROAD_USER: 'Участник дорожного движения',
 };
 export type Point = { latitude: number; longitude: number };
 

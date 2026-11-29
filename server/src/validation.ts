@@ -29,13 +29,25 @@ export const reportInput = z.object({
   photo,
 });
 
-export const status = z.enum(['PENDING', 'ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
+export const status = z.enum(['PENDING', 'ACCEPTED', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED', 'REJECTED']);
 export const transitionInput = z.object({
   status,
   version: z.number().int().positive(),
   confirmed: z.boolean().optional(),
   note: z.string().trim().min(3).max(1500).optional(),
+  inspectorId: z.uuid().optional(),
+  typeId: z.string().min(1).max(60).optional(),
+  publish: z.boolean().optional(),
   photo: photo.optional(),
+});
+
+export const inspectionInput = z.object({
+  version: z.number().int().positive(),
+  severity: z.number().int().min(1).max(3),
+  area: z.number().positive().max(100_000),
+  note: z.string().trim().min(3).max(1500),
+  typeId: z.string().min(1).max(60).optional(),
+  photo,
 });
 
 export const workOrderInput = z.object({
@@ -44,9 +56,6 @@ export const workOrderInput = z.object({
   instruction: z.string().trim().min(3).max(1000),
   area: z.number().positive().max(100_000),
   deadline: z.iso.datetime().transform(value => new Date(value)),
-  note: z.string().trim().min(3).max(1500),
-  severity: z.number().int().min(1).max(3).optional(),
-  typeId: z.string().min(1).max(60).optional(),
 });
 
 export const workResultInput = z.object({

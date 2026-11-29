@@ -66,6 +66,12 @@ try {
     $env:CONTRACTOR_PASSWORD = 'RoadTestContractor2026'
     $env:GIS_EMAIL = 'gis@example.test'
     $env:GIS_PASSWORD = 'RoadTestGis2026'
+    $env:ADMIN_EMAIL = 'admin@example.test'
+    $env:ADMIN_PASSWORD = 'RoadTestAdmin2026'
+    $env:MODERATOR_EMAIL = 'moderator@example.test'
+    $env:MODERATOR_PASSWORD = 'RoadTestModerator2026'
+    $env:ENGINEER_EMAIL = 'engineer@example.test'
+    $env:ENGINEER_PASSWORD = 'RoadTestEngineer2026'
     npm.cmd run seed
     Confirm-ExitCode $LASTEXITCODE 'Не удалось создать тестовые служебные аккаунты'
     npm.cmd start

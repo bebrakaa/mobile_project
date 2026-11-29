@@ -3,6 +3,7 @@ import type { Status } from '@prisma/client';
 export const transitions: Record<Status, Status[]> = {
   PENDING: ['ACCEPTED', 'REJECTED'],
   ACCEPTED: [],
+  INSPECTED: [],
   ASSIGNED: [],
   IN_PROGRESS: ['REVIEW'],
   REVIEW: ['COMPLETED', 'IN_PROGRESS'],
@@ -12,6 +13,12 @@ export const transitions: Record<Status, Status[]> = {
 
 export function priorityScore(weight: number, severity: number) {
   return weight + severity * 2;
+}
+
+export function inspectionPriority(weight: number, severity: number, roadWeight: number, traffic: number | null) {
+  const trafficPoints = traffic === null ? 0 : traffic >= 15_000 ? 3 : traffic >= 5_000 ? 2 : traffic > 0 ? 1 : 0;
+  return { formula: 1, typeWeight: weight, severity, roadWeight, dailyTraffic: traffic, trafficPoints,
+    total: priorityScore(weight, severity) + roadWeight + trafficPoints };
 }
 
 export function deadlineState(task: { deadline: Date; completedAt: Date | null } | null, now = new Date()) {

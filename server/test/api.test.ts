@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { createApi } from '../src/api.ts';
 import { enqueueOverdue } from '../src/push-events.ts';
@@ -17,23 +17,25 @@ async function setup(t: TestContext) {
   const testId = randomUUID();
   const type = await db.defectType.create({ data: { id: testId, label: 'Тестовое покрытие', weight: 2, rateKopecks: 145_000 } });
   const district = await db.district.create({ data: { id: testId, name: 'Тестовый район' } });
-  const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor', 'gis'].map(name => `${name}-${testId}@example.test`);
+  const emails = ['resident', 'other', 'inspector', 'recipient', 'contractor', 'other-contractor', 'gis', 'moderator', 'engineer', 'admin', 'analyst', 'road-user'].map(name => `${name}-${testId}@example.test`);
   t.after(async () => {
     await db.defect.deleteMany({ where: { typeId: type.id } });
     await db.geoFeature.deleteMany({ where: { editor: { email: emails[6] } } });
+    await db.auditEntry.deleteMany({ where: { actor: { email: { in: emails } } } });
     await db.user.deleteMany({ where: { email: { in: emails } } });
     await db.defectType.delete({ where: { id: type.id } });
     await db.district.delete({ where: { id: district.id } });
   });
   const password = 'road-Action-2026';
-  await db.user.create({
-    data: { email: emails[2], name: 'Инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
+  const passwordHash = await bcrypt.hash(password, 12);
+  const mainInspector = await db.user.create({
+    data: { email: emails[2], name: 'Инспектор', role: 'INSPECTOR', passwordHash },
   });
   const nextInspector = await db.user.create({
-    data: { email: emails[3], name: 'Второй инспектор', role: 'INSPECTOR', passwordHash: await bcrypt.hash(password, 12) },
+    data: { email: emails[3], name: 'Второй инспектор', role: 'INSPECTOR', passwordHash },
   });
   const contractorAccounts = await Promise.all(emails.slice(4, 6).map((email, index) => db.user.create({
-    data: { email, name: `Подрядчик ${index + 1}`, role: 'CONTRACTOR', passwordHash: bcrypt.hashSync(password, 12) },
+    data: { email, name: `Подрядчик ${index + 1}`, role: 'CONTRACTOR', passwordHash },
   })));
   const server = createApi(db, randomUUID()).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -76,7 +78,26 @@ async function setup(t: TestContext) {
     assert.equal(session.user.role, 'CONTRACTOR');
     return { id, token: session.token as string };
   }
-  return { db, request, resident, other, inspector, input, photo, password, emails, nextInspector, district, contractorSession };
+  const staff: Partial<Record<Role, string>> = { GIS: emails[6], MODERATOR: emails[7], ENGINEER: emails[8], ADMIN: emails[9], ANALYST: emails[10], ROAD_USER: emails[11] };
+  const active: Partial<Record<Role, string>> = {};
+  async function staffSession(role: Role) {
+    if (active[role]) return active[role];
+    const email = staff[role];
+    assert(email);
+    await db.user.create({ data: { email, name: role, passwordHash, role } });
+    const response = await request('/auth/login', 'POST', undefined, { email, password });
+    assert.equal(response.status, 200);
+    const session = await response.json();
+    assert.equal(session.user.role, role);
+    return active[role] = session.token as string;
+  }
+  async function moderate(id: number, version: number, token: string, extra: object = {}) {
+    return request(`/reports/${id}/status`, 'PATCH', token, { status: 'ACCEPTED', version, inspectorId: mainInspector.id, ...extra });
+  }
+  function inspect(id: number, version: number, extra: object = {}, token = inspector) {
+    return request(`/reports/${id}/inspection`, 'PUT', token, { version, area: .4, severity: 3, note: 'Зафиксирован дефект', photo, ...extra });
+  }
+  return { db, request, resident, other, inspector, input, photo, password, emails, nextInspector, district, contractorSession, staffSession, moderate, inspect };
 }
 
 async function submit({ request, resident, input }: Awaited<ReturnType<typeof setup>>) {
@@ -105,10 +126,10 @@ test('REST: повторная отправка и изоляция данных
 
 test('ГИС: роли, валидация геометрии, пикет, обновление связи и порядок маршрута', async t => {
   const fixture = await setup(t);
-  const { db, request, resident, inspector, contractorSession, emails, password, input } = fixture;
+  const { db, request, resident, inspector, contractorSession, staffSession, moderate, input } = fixture;
   const contractor = await contractorSession(0);
-  await db.user.create({ data: { email: emails[6], name: 'ГИС', passwordHash: await bcrypt.hash(password, 12), role: 'GIS' } });
-  const gis = (await (await request('/auth/login', 'POST', undefined, { email: emails[6], password })).json()).token as string;
+  const gis = await staffSession('GIS');
+  const moderator = await staffSession('MODERATOR');
   const features = '/geo/features';
   const road = { name: 'Контрольная дорога', category: 'Местная', kind: 'ROAD', startMeter: 100,
     geometry: { type: 'LineString', coordinates: [[40.399, 56.12], [40.402, 56.12]] } };
@@ -145,7 +166,7 @@ test('ГИС: роли, валидация геометрии, пикет, об�
   const nearResponse = await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID(), longitude: 40.401 });
   assert.equal(nearResponse.status, 201);
   const near = await nearResponse.json();
-  for (const id of [report.id, near.id]) assert.equal((await request(`/reports/${id}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  for (const id of [report.id, near.id]) assert.equal((await moderate(id, 1, moderator)).status, 200);
   const route = '/inspection-route?latitude=56.12&longitude=40.4012';
   assert.equal((await request(route, 'GET', resident)).status, 403);
   const planned = await (await request(route, 'GET', inspector)).json();
@@ -155,24 +176,34 @@ test('ГИС: роли, валидация геометрии, пикет, об�
 
 test('REST: полный цикл, конкурентное принятие и обратная связь', async t => {
   const fixture = await setup(t);
-  const { request, resident, other, inspector, photo, contractorSession } = fixture;
+  const { request, resident, other, inspector, photo, contractorSession, staffSession, moderate, inspect } = fixture;
+  const moderator = await staffSession('MODERATOR');
+  const engineer = await staffSession('ENGINEER');
   const performer = await contractorSession(0);
   const unassigned = await contractorSession(1);
   const report = await submit(fixture);
   const path = `/reports/${report.id}`;
   const update = (token: string, payload: object) => request(`${path}/status`, 'PATCH', token, payload);
-  assert.equal((await update(resident, { status: 'ACCEPTED', version: 1 })).status, 403);
-  const approvals = await Promise.all(Array.from({ length: 2 }, () => update(inspector, { status: 'ACCEPTED', version: 1 })));
+  assert.equal((await moderate(report.id, 1, resident)).status, 403);
+  assert.equal((await moderate(report.id, 1, inspector)).status, 403);
+  assert.equal((await moderate(report.id, 1, moderator, { inspectorId: undefined })).status, 422);
+  const approvals = await Promise.all(Array.from({ length: 2 }, () => moderate(report.id, 1, moderator)));
   assert.deepEqual(approvals.map(response => response.status).sort(), [200, 409]);
   assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 2 })).status, 422);
+  assert.equal((await inspect(report.id, 2, {}, moderator)).status, 403);
+  assert.equal((await inspect(report.id, 2, { photo: undefined })).status, 400);
+  const inspection = await inspect(report.id, 2);
+  assert.equal(inspection.status, 200);
+  assert.equal((await inspection.json()).priorityFactors.total, 8);
   const work = {
-    contractorId: performer.id, version: 2, severity: 3, area: 0.4, note: 'Зафиксирован дефект',
+    contractorId: performer.id, version: 3, area: 0.4,
     deadline: new Date(Date.now() + 86_400_000).toISOString(), instruction: 'Заделать выбоину',
   };
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, contractorId: undefined })).status, 400);
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, deadline: new Date(0).toISOString() })).status, 422);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, { ...work, contractorId: undefined })).status, 400);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, { ...work, deadline: new Date(0).toISOString() })).status, 422);
+  assert.equal((await request(`${path}/work`, 'PUT', inspector, work)).status, 403);
   assert.equal((await request(`${path}/work`, 'PUT', performer.token, work)).status, 403);
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, work)).status, 200);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, work)).status, 200);
   assert.equal((await request(path, 'GET', unassigned.token)).status, 404);
   assert.equal((await request(`${path}/photos/${report.photos[0].id}`, 'GET', unassigned.token)).status, 404);
   assert.deepEqual(await (await request('/map', 'GET', unassigned.token)).json(), []);
@@ -182,25 +213,25 @@ test('REST: полный цикл, конкурентное принятие и 
   const publish = (token: string, version: number, evidence?: string) => request(`${path}/work/result`, 'POST', token, {
     version, area: 0.35, note: 'Дефект устранён', photo: evidence,
   });
-  assert.equal((await accept(unassigned.token, 3)).status, 404);
-  assert.equal((await publish(performer.token, 3, photo)).status, 422);
-  assert.equal((await accept(performer.token, 3)).status, 200);
-  assert.equal((await update(inspector, { status: 'REVIEW', version: 4, note: 'Дефект устранён', photo })).status, 422);
-  assert.equal((await publish(performer.token, 4)).status, 400);
-  assert.equal((await publish(performer.token, 4, photo)).status, 200);
-  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 5 })).status, 422);
-  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 5, note: 'Доработать края' })).status, 200);
-  const submissions = await Promise.all(Array.from({ length: 2 }, () => publish(performer.token, 6, photo)));
+  assert.equal((await accept(unassigned.token, 4)).status, 404);
+  assert.equal((await publish(performer.token, 4, photo)).status, 422);
+  assert.equal((await accept(performer.token, 4)).status, 200);
+  assert.equal((await update(inspector, { status: 'REVIEW', version: 5, note: 'Дефект устранён', photo })).status, 422);
+  assert.equal((await publish(performer.token, 5)).status, 400);
+  assert.equal((await publish(performer.token, 5, photo)).status, 200);
+  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 6 })).status, 422);
+  assert.equal((await update(inspector, { status: 'IN_PROGRESS', version: 6, note: 'Доработать края' })).status, 200);
+  const submissions = await Promise.all(Array.from({ length: 2 }, () => publish(performer.token, 7, photo)));
   assert.deepEqual(submissions.map(response => response.status).sort(), [200, 409]);
-  assert.equal((await update(inspector, { status: 'COMPLETED', version: 7 })).status, 422);
-  assert.equal((await update(inspector, { status: 'COMPLETED', version: 7, confirmed: true })).status, 200);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 8 })).status, 422);
+  assert.equal((await update(inspector, { status: 'COMPLETED', version: 8, confirmed: true })).status, 200);
   const internal = await (await request(path, 'GET', inspector)).json();
   assert.equal(internal.task.revisions[0].costKopecks, 58_000);
   assert.deepEqual(internal.task.revisions[0].submissions.map((entry: { area: number }) => entry.area), [0.35, 0.35]);
   const result = await (await request(path, 'GET', resident)).json();
-  const history = ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'REVIEW', 'IN_PROGRESS', 'ASSIGNED', 'ACCEPTED'];
+  const history = ['COMPLETED', 'REVIEW', 'IN_PROGRESS', 'REVIEW', 'IN_PROGRESS', 'ASSIGNED', 'INSPECTED', 'ACCEPTED'];
   assert.deepEqual(result.history.map((entry: { status: string }) => entry.status), [...history, 'PENDING']);
-  assert.equal(result.photos.length, 3);
+  assert.equal(result.photos.length, 4);
   assert.equal(result.task.instruction, undefined);
   assert.equal(result.deadlineState, 'DONE');
   const feedback = { score: 4, comment: 'Покрытие восстановили' };
@@ -212,28 +243,31 @@ test('REST: полный цикл, конкурентное принятие и 
   assert.equal((await request(`${path}/rating`, 'POST', resident, { score: 1 })).status, 409);
   assert.equal((await (await request(path, 'GET', inspector)).json()).rating.score, 4);
   const updates = await (await request('/updates', 'GET', resident)).json();
-  assert.equal(updates.unread, 7);
+  assert.equal(updates.unread, 8);
   assert.deepEqual(updates.items.map((entry: { status: string }) => entry.status), history);
   const read = `/updates/${updates.items[0].id}/read`;
   assert.equal((await request(read, 'PATCH', other)).status, 404);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
   assert.equal((await request(read, 'PATCH', resident)).status, 204);
-  assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 6);
+  assert.equal((await (await request('/updates', 'GET', resident)).json()).unread, 7);
 });
 
 test('REST: перевыдача наряда сохраняет старую смету и отзывает доступ прежнего подрядчика', async t => {
   const fixture = await setup(t);
-  const { request, inspector, contractorSession } = fixture;
+  const { request, contractorSession, staffSession, moderate, inspect } = fixture;
+  const moderator = await staffSession('MODERATOR');
+  const engineer = await staffSession('ENGINEER');
   const [first, second] = await Promise.all([contractorSession(0), contractorSession(1)]);
   const report = await submit(fixture);
   const path = `/reports/${report.id}`;
-  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
-  const work = { contractorId: first.id, version: 2, instruction: 'Восстановить покрытие', note: 'Результат осмотра', area: 2,
-    severity: 2, deadline: new Date(Date.now() + 2 * 86_400_000).toISOString() };
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, work)).status, 200);
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, { ...work, version: 3 })).status, 422);
-  assert.equal((await request(`${path}/work/accept`, 'POST', first.token, { version: 3 })).status, 200);
-  const reissued = await request(`${path}/work`, 'PUT', inspector, { ...work, contractorId: second.id, area: 3, version: 4 });
+  assert.equal((await moderate(report.id, 1, moderator)).status, 200);
+  assert.equal((await inspect(report.id, 2)).status, 200);
+  const work = { contractorId: first.id, version: 3, instruction: 'Восстановить покрытие', area: 2,
+    deadline: new Date(Date.now() + 2 * 86_400_000).toISOString() };
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, work)).status, 200);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, { ...work, version: 4 })).status, 422);
+  assert.equal((await request(`${path}/work/accept`, 'POST', first.token, { version: 4 })).status, 200);
+  const reissued = await request(`${path}/work`, 'PUT', engineer, { ...work, contractorId: second.id, area: 3, version: 5 });
   assert.equal(reissued.status, 200);
   const row = await reissued.json();
   assert.deepEqual(row.task.revisions.map((revision: { number: number; costKopecks: number }) => [revision.number, revision.costKopecks]), [[2, 435_000], [1, 290_000]]);
@@ -242,13 +276,15 @@ test('REST: перевыдача наряда сохраняет старую с
   assert.equal((await request(path, 'GET', first.token)).status, 404);
   const visible = await (await request(path, 'GET', second.token)).json();
   assert.equal(visible.task.revisions.length, 1);
-  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 4 })).status, 409);
-  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 5 })).status, 200);
+  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 5 })).status, 409);
+  assert.equal((await request(`${path}/work/accept`, 'POST', second.token, { version: 6 })).status, 200);
 });
 
 test('Push: транзакционная очередь, повтор, квитанция и однократная эскалация срока', async t => {
   const fixture = await setup(t);
-  const { db, request, resident, other, inspector, contractorSession } = fixture;
+  const { db, request, resident, other, inspector, contractorSession, staffSession, moderate, inspect } = fixture;
+  const moderator = await staffSession('MODERATOR');
+  const engineer = await staffSession('ENGINEER');
   const performer = await contractorSession(0);
   const token = `ExpoPushToken[${randomUUID()}]`;
   assert.equal((await request('/push/device', 'PUT', undefined, { token })).status, 401);
@@ -257,8 +293,8 @@ test('Push: транзакционная очередь, повтор, квит�
   assert.equal((await request('/push/device', 'DELETE', other, { token })).status, 204);
   const report = await submit(fixture);
   const path = `/reports/${report.id}`;
-  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
-  assert.equal((await request(`${path}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 409);
+  assert.equal((await moderate(report.id, 1, moderator)).status, 200);
+  assert.equal((await moderate(report.id, 1, moderator)).status, 409);
   const entry = await db.pushEvent.findFirstOrThrow({ where: { defectId: report.id }, include: { deliveries: true } });
   assert.equal(entry.status, 'ACCEPTED');
   assert.equal(entry.deliveries.length, 1);
@@ -292,9 +328,10 @@ test('Push: транзакционная очередь, повтор, квит�
 
   assert.equal((await request('/push/device', 'DELETE', resident, { token })).status, 204);
   assert.equal((await request('/push/device', 'PUT', inspector, { token: `ExpoPushToken[${randomUUID()}]` })).status, 204);
-  assert.equal((await request(`${path}/work`, 'PUT', inspector, {
-    contractorId: performer.id, version: 2, instruction: 'Восстановить покрытие', note: 'Результат осмотра', area: 2,
-    severity: 2, deadline: new Date(Date.now() + 86_400_000).toISOString(),
+  assert.equal((await inspect(report.id, 2)).status, 200);
+  assert.equal((await request(`${path}/work`, 'PUT', engineer, {
+    contractorId: performer.id, version: 3, instruction: 'Восстановить покрытие', area: 2,
+    deadline: new Date(Date.now() + 86_400_000).toISOString(),
   })).status, 200);
   await db.task.update({ where: { defectId: report.id }, data: { deadline: new Date(Date.now() - 1000) } });
   await Promise.all([enqueueOverdue(db), enqueueOverdue(db)]);
@@ -310,12 +347,13 @@ test('Push: транзакционная очередь, повтор, квит�
 
 test('REST: передача ответственному и аналитика по району и периоду', async t => {
   const fixture = await setup(t);
-  const { db, request, resident, inspector, nextInspector, district, emails, password, input } = fixture;
+  const { db, request, resident, inspector, nextInspector, district, emails, password, input, staffSession, moderate } = fixture;
+  const moderator = await staffSession('MODERATOR');
   const report = await submit(fixture);
   await db.defect.update({ where: { id: report.id }, data: { createdAt: new Date(Date.now() - 40 * 86_400_000) } });
   const newReport = await (await request('/reports', 'POST', resident, { ...input, requestKey: randomUUID() })).json();
   const handoff = `/reports/${newReport.id}`;
-  assert.equal((await request(`${handoff}/status`, 'PATCH', inspector, { status: 'ACCEPTED', version: 1 })).status, 200);
+  assert.equal((await moderate(newReport.id, 1, moderator)).status, 200);
   const assignment = { inspectorId: nextInspector.id, version: 2 };
   assert.equal((await request(`${handoff}/inspector`, 'PATCH', resident, assignment)).status, 403);
   assert.equal((await request(`${handoff}/inspector`, 'PATCH', inspector, { ...assignment, version: 1 })).status, 409);
@@ -335,4 +373,41 @@ test('REST: передача ответственному и аналитика 
   const recent = await (await request(stats + '&days=7', 'GET', inspector)).json();
   assert.deepEqual(recent.counts, { ACCEPTED: 1 });
   assert.equal((await request(stats + '&days=90', 'GET', inspector)).status, 400);
+});
+
+test('Доступ: блокировка отзывает все сеансы, выход отзывает один, администрирование ограничено ролями', async t => {
+  const { db, request, resident, inspector, staffSession, password, emails, other } = await setup(t);
+  const admin = await staffSession('ADMIN');
+  const analyst = await staffSession('ANALYST');
+  const roadUser = await staffSession('ROAD_USER');
+  assert.equal((await request('/admin/accounts', 'GET', analyst)).status, 403);
+  assert.equal((await request('/stats', 'GET', analyst)).status, 200);
+  assert.equal((await request('/stats', 'GET', roadUser)).status, 403);
+  const newEmail = `operator-${randomUUID()}@example.test`;
+  emails.push(newEmail);
+  const accountResponse = await request('/admin/accounts', 'POST', admin, { email: newEmail, name: 'Новый инженер', role: 'ENGINEER', password });
+  assert.equal(accountResponse.status, 201);
+  const account = await accountResponse.json();
+  assert.equal(account.role, 'ENGINEER');
+  assert.equal(account.passwordHash, undefined);
+  assert.equal((await request('/admin/accounts', 'POST', admin, { email: newEmail, name: 'Чужая роль', role: 'ADMIN', password })).status, 400);
+  assert.equal((await request(`/admin/accounts/${account.id}`, 'PATCH', inspector, { blocked: true, note: 'Проверка прав' })).status, 403);
+  const logIn = (email: string) => request('/auth/login', 'POST', undefined, { email, password });
+  const sessions = await Promise.all(Array.from({ length: 2 }, async () => (await (await logIn(newEmail)).json()).token as string));
+  assert.equal((await request('/logout', 'POST', sessions[0])).status, 204);
+  assert.equal((await request('/me', 'GET', sessions[0])).status, 401);
+  assert.equal((await request('/me', 'GET', sessions[1])).status, 200);
+  const block = (blocked: boolean) => request(`/admin/accounts/${account.id}`, 'PATCH', admin, { blocked, note: 'Тест статуса доступа' });
+  assert.equal((await block(true)).status, 200);
+  assert.equal((await logIn(newEmail)).status, 403);
+  assert.equal((await request('/me', 'GET', sessions[1])).status, 401);
+  assert.equal((await block(false)).status, 200);
+  assert.equal((await logIn(newEmail)).status, 200);
+  assert.equal((await request('/me', 'GET', sessions[1])).status, 401);
+  const journal = await (await request('/admin/audit', 'GET', admin)).json();
+  assert.deepEqual(journal.rows.filter((entry: { subject: string }) => entry.subject === `account:${account.id}`).map((entry: { action: string }) => entry.action),
+    ['ACCOUNT_UNBLOCKED', 'ACCOUNT_BLOCKED', 'ACCOUNT_CREATED']);
+  assert.equal((await request('/admin/audit', 'GET', resident)).status, 403);
+  assert.equal((await request('/me', 'GET', other)).status, 200);
+  assert.equal(await db.authSession.count({ where: { userId: account.id } }), 1);
 });

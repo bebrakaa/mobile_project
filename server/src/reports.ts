@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient, type Role, type Status } from '@prisma/client';
 import type { z } from 'zod';
-import type { reportInput, transitionInput } from './validation.ts';
-import { deadlineState, distanceMeters, transitionProblem } from './workflow.ts';
+import type { inspectionInput, reportInput, transitionInput } from './validation.ts';
+import { deadlineState, distanceMeters, inspectionPriority, transitionProblem } from './workflow.ts';
 import { recordReportChange } from './push-events.ts';
 import { matchGeo, refreshGeo } from './geo.ts';
+import { appendAudit } from './audit.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -23,7 +24,7 @@ export const summary = {
 
 const detail = {
   ...summary,
-  description: true, severity: true, area: true, inspectionNote: true,
+  description: true, severity: true, area: true, inspectionNote: true, inspectedAt: true, priorityFactors: true, isPublic: true,
   inspector: { select: { id: true, name: true } },
   district: { select: { name: true } },
   geoRevision: true, roadMeter: true,
@@ -38,7 +39,7 @@ const detail = {
     },
   } } },
   photos: { select: { id: true, kind: true }, orderBy: { createdAt: 'desc' } },
-  history: { select: { status: true, note: true, createdAt: true }, orderBy: { id: 'desc' } },
+  history: { select: { status: true, note: true, createdAt: true, actor: { select: { name: true } } }, orderBy: { id: 'desc' } },
 } satisfies Prisma.DefectSelect;
 
 export type Viewer = { id: string; role: Role };
@@ -46,7 +47,9 @@ export type Viewer = { id: string; role: Role };
 export function visibleTo(viewer: Viewer): Prisma.DefectWhereInput {
   if (viewer.role === 'RESIDENT') return { authorId: viewer.id };
   if (viewer.role === 'CONTRACTOR') return { task: { is: { contractorId: viewer.id } } };
-  return viewer.role === 'INSPECTOR' ? {} : { id: -1 };
+  if (viewer.role === 'MODERATOR') return { OR: [{ status: 'PENDING' }, { history: { some: { actorId: viewer.id } } }] };
+  if (viewer.role === 'ENGINEER') return { status: { notIn: ['PENDING', 'REJECTED'] } };
+  return ['INSPECTOR', 'ADMIN'].includes(viewer.role) ? {} : { id: -1 };
 }
 
 export async function reportDetails(db: PrismaClient, id: number, viewer: Viewer) {
@@ -60,7 +63,8 @@ export async function reportDetails(db: PrismaClient, id: number, viewer: Viewer
   const task = row.task;
   return {
     ...row,
-    zone: row.zone && { id: row.zone.id, name: row.zone.name, ...(viewer.role === 'INSPECTOR' ? { contractorId: row.zone.contractorId } : {}) },
+    zone: row.zone && { id: row.zone.id, name: row.zone.name, ...(['ENGINEER', 'ADMIN', 'INSPECTOR'].includes(viewer.role) ? { contractorId: row.zone.contractorId } : {}) },
+    history: row.history.map(({ actor, ...entry }) => ({ ...entry, ...(['ADMIN', 'ENGINEER', 'INSPECTOR', 'MODERATOR'].includes(viewer.role) ? { actor } : {}) })),
     task: task && (viewer.role === 'RESIDENT' ? { deadline: task.deadline, completedAt: task.completedAt } : {
       ...task,
       revisions: task.revisions.filter(revision => viewer.role !== 'CONTRACTOR' || revision.contractor.id === viewer.id)
@@ -98,7 +102,7 @@ export async function reassignReport(db: PrismaClient, id: number, ownerId: stri
     if (report.status === 'COMPLETED' || report.status === 'REJECTED') {
       throw new HttpError(422, 'Передать можно только открытую заявку.');
     }
-    const recipient = await tx.user.findFirst({ where: { id: inspectorId, role: 'INSPECTOR' }, select: { name: true } });
+    const recipient = await tx.user.findFirst({ where: { id: inspectorId, role: 'INSPECTOR', blockedAt: null }, select: { name: true } });
     if (!recipient) throw new HttpError(400, 'Инспектор не найден.');
     const updated = await tx.defect.updateMany({
       where: { id, version, inspectorId: ownerId }, data: { inspectorId, version: { increment: 1 } },
@@ -107,6 +111,7 @@ export async function reassignReport(db: PrismaClient, id: number, ownerId: stri
     await tx.statusHistory.create({
       data: { defectId: id, actorId: ownerId, status: report.status, note: `Назначен инспектор: ${recipient.name}` },
     });
+    await appendAudit(tx, ownerId, 'INSPECTOR_CHANGED', `report:${id}`, { from: ownerId, to: inspectorId });
   });
 }
 
@@ -141,20 +146,34 @@ export async function createReport(db: PrismaClient, authorId: string, input: z.
   }
 }
 
-export async function changeStatus(db: PrismaClient, id: number, inspectorId: string, input: z.output<typeof transitionInput>) {
+export async function changeStatus(db: PrismaClient, id: number, actor: Viewer, input: z.output<typeof transitionInput>) {
   await db.$transaction(async tx => {
     const row = await tx.defect.findUnique({ where: { id }, include: { task: true } });
     if (!row) throw new HttpError(404, 'Заявка не найдена.');
     const stale = () => new HttpError(409, 'Заявка уже изменена. Откройте актуальную карточку.');
     if (row.version !== input.version) throw stale();
-    if (row.status === 'ACCEPTED' && input.status === 'IN_PROGRESS') throw new HttpError(422, 'Назначьте подрядчика, чтобы выдать наряд.');
+    const moderation = actor.role === 'MODERATOR';
+    if (moderation ? row.status !== 'PENDING' : row.status === 'PENDING') throw new HttpError(403, 'Действие недоступно на этом этапе.');
     if (input.status === 'REVIEW' && row.task?.contractorId) throw new HttpError(422, 'Протокол отправляет назначенный подрядчик.');
-    const problem = transitionProblem(row, input, inspectorId);
+    const problem = transitionProblem(row, input, actor.id);
     if (problem) throw new HttpError(422, problem);
+    if (input.status === 'COMPLETED') {
+      const evidence = row.task?.contractorId ? await tx.workSubmission.findFirst({
+        where: { revision: { taskId: row.task.id, contractorId: row.task.contractorId } }, select: { id: true },
+      }) : await tx.defectPhoto.findFirst({ where: { defectId: id, kind: 'AFTER' }, select: { id: true } });
+      if (!row.task || !evidence) throw new HttpError(422, 'Для приёмки нужен подтверждённый результат работ.');
+    }
 
     const data: Prisma.DefectUncheckedUpdateManyInput = {
-      status: input.status, inspectorId, version: { increment: 1 },
+      status: input.status, version: { increment: 1 },
     };
+    if (moderation && input.status === 'ACCEPTED') {
+      const inspector = input.inspectorId && await tx.user.findFirst({ where: { id: input.inspectorId, role: 'INSPECTOR', blockedAt: null }, select: { id: true } });
+      if (!inspector) throw new HttpError(422, 'Назначьте инспектора из списка.');
+      const type = input.typeId && await tx.defectType.findUnique({ where: { id: input.typeId }, select: { id: true } });
+      if (input.typeId && !type) throw new HttpError(422, 'Выберите категорию из справочника.');
+      Object.assign(data, { inspectorId: inspector.id, typeId: type ? type.id : undefined, isPublic: input.publish ?? false });
+    }
     const updated = await tx.defect.updateMany({ where: { id, version: input.version }, data });
     if (!updated.count) throw stale();
 
@@ -164,7 +183,33 @@ export async function changeStatus(db: PrismaClient, id: number, inspectorId: st
     if (input.status === 'REVIEW' && input.photo) {
       await tx.defectPhoto.create({ data: { ...input.photo, defectId: id, kind: 'AFTER' } });
     }
-    await recordReportChange(tx, { defectId: id, actorId: inspectorId, status: input.status, note: input.note }, true);
+    await recordReportChange(tx, { defectId: id, actorId: actor.id, status: input.status, note: input.note }, true);
+    await appendAudit(tx, actor.id, 'STATUS_CHANGED', `report:${id}`, { from: row.status, to: input.status,
+      note: input.note ?? null, inspectorId: input.inspectorId ?? row.inspectorId, public: input.publish ?? row.isPublic });
+  });
+}
+
+export async function saveInspection(db: PrismaClient, id: number, inspectorId: string, input: z.output<typeof inspectionInput>) {
+  await db.$transaction(async tx => {
+    const row = await tx.defect.findUnique({ where: { id }, include: { type: true } });
+    if (!row) throw new HttpError(404, 'Заявка не найдена.');
+    if (row.inspectorId !== inspectorId) throw new HttpError(403, 'Осмотр проводит назначенный инспектор.');
+    if (row.version !== input.version) throw new HttpError(409, 'Обновите карточку перед сохранением.');
+    if (row.status !== 'ACCEPTED') throw new HttpError(422, 'Осмотр уже завершён или не назначен.');
+    const type = input.typeId ? await tx.defectType.findUnique({ where: { id: input.typeId } }) : row.type;
+    if (!type) throw new HttpError(422, 'Выберите категорию из справочника.');
+    const geo = await matchGeo(tx, row.latitude, row.longitude, row.geoRevision);
+    const roadId = geo ? geo.roadId : row.roadId;
+    const road = roadId ? await tx.geoFeature.findUnique({ where: { id: roadId }, select: { traffic: true, roadWeight: true } }) : null;
+    const factors = inspectionPriority(type.weight, input.severity, road?.roadWeight ?? 0, road?.traffic ?? null);
+    const { count } = await tx.defect.updateMany({ where: { id, version: input.version }, data: { ...geo,
+      status: 'INSPECTED', typeId: type.id, inspectionNote: input.note, inspectedAt: new Date(),
+      severity: input.severity, area: input.area, priority: factors.total, priorityFactors: factors, version: { increment: 1 },
+    } });
+    if (!count) throw new HttpError(409, 'Обновите карточку перед сохранением.');
+    await tx.defectPhoto.create({ data: { ...input.photo, kind: 'INSPECTION', defectId: id } });
+    await recordReportChange(tx, { defectId: id, actorId: inspectorId, status: 'INSPECTED', note: 'Осмотр завершён.' }, true);
+    await appendAudit(tx, inspectorId, 'INSPECTION_SAVED', `report:${id}`, { area: input.area, priority: factors });
   });
 }
 
