@@ -20,7 +20,7 @@ Invoke-RestMethod http://127.0.0.1:4000/health
 
 ## 2 Установить проверенную сборку
 
-Скачайте [архив с проверенным APK](https://github.com/bebrakaa/mobile_project/actions/runs/46259803830/artifacts/15310430598) и распакуйте его. Для скачивания войдите в GitHub. APK содержит JavaScript и запускается без Metro. Сквозной тест выполнен на эмуляторе x86_64, APK также содержит библиотеки для телефона arm64. GitHub Actions хранит архив 30 дней. Новый архив можно получить через [Android acceptance](https://github.com/bebrakaa/mobile_project/actions/workflows/android-acceptance.yml).
+Скачайте [архив с проверенным APK](https://github.com/bebrakaa/mobile_project/actions/runs/46277058753/artifacts/15317387341) и распакуйте его. Для скачивания войдите в GitHub. APK содержит JavaScript и запускается без Metro. Сквозной тест выполнен на эмуляторе x86_64, APK также содержит библиотеки для телефона arm64. GitHub Actions хранит архив 30 дней. Новый архив можно получить через [Android acceptance](https://github.com/bebrakaa/mobile_project/actions/workflows/android-acceptance.yml).
 
 Запустите эмулятор или подключите телефон, включите отладку по USB и подтвердите запрос на экране устройства. Откройте PowerShell в папке с распакованным APK. Ниже указан стандартный путь Android SDK для Windows.
 
