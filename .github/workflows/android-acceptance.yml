@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-acceptance-${{ github.ref }}
+  group: android-acceptance-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
