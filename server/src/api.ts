@@ -24,10 +24,16 @@ export function createApi(db: PrismaClient, secret: string) {
   if (Buffer.byteLength(secret) < 32) throw new Error('JWT_SECRET должен содержать не менее 32 байт.');
   const app = express();
   app.disable('x-powered-by');
+  if (process.env.TRUST_SINGLE_PROXY === '1') app.set('trust proxy', 1);
   app.use(helmet());
   app.get('/health', async (_req, res) => {
-    await db.$queryRaw`SELECT 1`;
-    res.json({ status: 'ok' });
+    res.set('Cache-Control', 'no-store');
+    try {
+      await db.$queryRaw`SELECT 1`;
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
   });
 
   const api = express.Router();
