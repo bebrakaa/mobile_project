@@ -1,6 +1,6 @@
 # Диаграммы Дорожного монитора
 
-Диаграммы отражают текущую реализацию для жителя и инспектора. Полный набор требований приведён в [сверке с заданием](./requirements.md).
+Диаграммы отражают сценарии жителя, инспектора и подрядчика. Полный набор требований приведён в [сверке с заданием](./requirements.md).
 
 ## Диаграмма развёртывания
 
@@ -28,6 +28,7 @@ APK для ручной проверки соединяется с локаль�
 | `app/src/dashboard.tsx` | Вкладки, фильтры, постраничная загрузка и состояние экранов списка |
 | `app/src/reports.tsx` | Карточка, фотографии и история заявки |
 | `app/src/inspector-actions.tsx` | Форма осмотра и подтверждение действий инспектора |
+| `app/src/work-order.tsx`, `server/src/work-orders.ts` | Выдача и принятие наряда, смета, версии и протокол подрядчика |
 | `app/src/statistics.tsx` | Статистика по району и периоду, диаграмма и отправка сводки |
 | `app/src/contracts.ts` | Проверка ответов API и вывод типов данных для компонентов |
 | `server/src/reports.ts` и `server/src/workflow.ts` | Изменения заявки с транзакциями и правила переходов |
@@ -47,6 +48,10 @@ erDiagram
     Defect ||--o{ StatusHistory : "содержит записи"
     Defect ||--o| Task : "имеет наряд"
     Defect ||--o| ReportRating : "имеет оценку автора"
+    Task ||--o{ WorkOrderRevision : "сохраняет версии"
+    User ||--o{ WorkOrderRevision : "исполняет"
+    WorkOrderRevision ||--o{ WorkSubmission : "получает протоколы"
+    DefectPhoto ||--o| WorkSubmission : "подтверждает результат"
 ```
 
 Уникальная пара `authorId` и `requestKey` обеспечивает идемпотентность подачи. Поле `version` защищает от одновременной записи по одной карточке. Изменение статуса или ответственного и запись истории применяются в общей транзакции. Житель видит события по своим заявкам и может отмечать их прочитанными. Одной завершённой заявке соответствует максимум одна оценка. Внешние ключи и индексы определены в [Prisma-схеме](../server/prisma/schema.prisma).
@@ -57,6 +62,7 @@ erDiagram
 flowchart LR
     Resident([Житель])
     Inspector([Инспектор])
+    Contractor([Подрядчик])
     subgraph system["Дорожный монитор"]
         Register([Зарегистрироваться])
         SignIn([Войти])
@@ -66,11 +72,13 @@ flowchart LR
         Check([Проверить и классифицировать заявку])
         Assign([Передать заявку инспектору])
         Inspect([Зафиксировать осмотр и наряд])
+        Perform([Принять наряд и отправить протокол])
         Accept([Получить фото результата и принять работу])
         Stats([Открыть сводку])
     end
     Resident --> Register & SignIn & Submit & Track & Rate
     Inspector --> SignIn & Check & Assign & Inspect & Accept & Stats
+    Contractor --> SignIn & Perform
 ```
 
 ## Схема работы системы
@@ -80,14 +88,17 @@ stateDiagram-v2
     [*] --> Pending
     state "На модерации" as Pending
     state "Принята" as Accepted
+    state "Назначена подрядчику" as Assigned
     state "Отклонена" as Rejected
     state "В работе" as InProgress
     state "На приёмке" as Review
     state "Выполнена" as Completed
     Pending --> Accepted: инспектор принял заявку
     Pending --> Rejected: указана причина
-    Accepted --> InProgress: осмотр, задание и срок
-    InProgress --> Review: результат и фото
+    Accepted --> Assigned: осмотр, исполнитель, смета и срок
+    Assigned --> InProgress: подрядчик принял текущую версию
+    InProgress --> Assigned: перевыдача наряда
+    InProgress --> Review: подрядчик отправил протокол и фото
     Review --> InProgress: требуется доработка
     Review --> Completed: работа подтверждена
     Rejected --> [*]

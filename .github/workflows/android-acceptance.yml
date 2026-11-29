@@ -21,6 +21,8 @@ jobs:
       DATABASE_URL: postgresql://road_test:road_test@localhost:5432/road_acceptance
       INSPECTOR_EMAIL: inspector@example.test
       INSPECTOR_PASSWORD: RoadTestInspector2026
+      CONTRACTOR_EMAIL: contractor@example.test
+      CONTRACTOR_PASSWORD: RoadTestContractor2026
       EXPO_NO_TELEMETRY: '1'
       EXPO_PUBLIC_API_URL: http://127.0.0.1:4000
       ROAD_MONITOR_LOCAL_BUILD: '1'

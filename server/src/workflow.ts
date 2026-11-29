@@ -2,7 +2,8 @@ import type { Status } from '@prisma/client';
 
 export const transitions: Record<Status, Status[]> = {
   PENDING: ['ACCEPTED', 'REJECTED'],
-  ACCEPTED: ['IN_PROGRESS'],
+  ACCEPTED: [],
+  ASSIGNED: [],
   IN_PROGRESS: ['REVIEW'],
   REVIEW: ['COMPLETED', 'IN_PROGRESS'],
   COMPLETED: [],
@@ -36,14 +37,9 @@ export function transitionProblem(
     status: Status;
     confirmed?: boolean;
     note?: string;
-    severity?: number;
-    area?: number;
-    instruction?: string;
-    deadline?: Date;
     photo?: unknown;
   },
   inspectorId: string,
-  now = new Date(),
 ) {
   if (!transitions[defect.status].includes(input.status)) return 'Этот переход недоступен.';
   if (defect.inspectorId && defect.inspectorId !== inspectorId) return 'Заявка закреплена за другим инспектором.';
@@ -53,10 +49,6 @@ export function transitionProblem(
   if (['REJECTED', 'REVIEW'].includes(input.status) && !input.note) return 'Укажите причину или результат.';
   if (defect.status === 'REVIEW' && input.status === 'IN_PROGRESS' && !input.note) {
     return 'Укажите, что нужно исправить.';
-  }
-  if (defect.status === 'ACCEPTED' && input.status === 'IN_PROGRESS') {
-    if (!input.severity || !input.area || !input.note) return 'Укажите размеры, степень повреждения и результат осмотра.';
-    if (!input.instruction || !input.deadline || input.deadline <= now) return 'Укажите задание и будущий срок работ.';
   }
   if (input.status === 'REVIEW' && !input.photo) return 'Приложите фото результата.';
   return null;

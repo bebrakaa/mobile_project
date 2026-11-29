@@ -37,6 +37,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inspector = session.user.role === 'INSPECTOR';
+  const contractor = session.user.role === 'CONTRACTOR';
   const revision = useRef(0);
   const parameters = [filter && `status=${filter}`, scope && `scope=${scope}`].filter(Boolean).join('&');
   const query = parameters ? `/reports?${parameters}` : '/reports';
@@ -101,14 +102,14 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
     finally { if (request === revision.current) setBusy(false); }
   }
 
-  const tabs: [Section, string][] = [['list', inspector ? 'Очередь' : 'Заявки'], ['map', 'Карта']];
-  if (!inspector) tabs.push(['updates', 'Обновления']);
+  const tabs: [Section, string][] = [['list', inspector ? 'Очередь' : contractor ? 'Наряды' : 'Заявки'], ['map', 'Карта']];
+  if (!inspector && !contractor) tabs.push(['updates', 'Обновления']);
   tabs.push(['profile', 'Профиль']);
   return <View style={ui.page}>
     <PageView>
       {section === 'list' && <>
-        <Text style={ui.title}>{inspector ? 'Очередь заявок' : 'Мои заявки'}</Text>
-        {!inspector && <Button label="＋ Новая заявка" onPress={onNew} />}
+        <Text style={ui.title}>{inspector ? 'Очередь заявок' : contractor ? 'Мои наряды' : 'Мои заявки'}</Text>
+        {!inspector && !contractor && <Button label="＋ Новая заявка" onPress={onNew} />}
         {inspector && <View style={ui.row}>
           {([['', 'Вся очередь'], ['mine', 'Назначены мне'], ['overdue', 'Просрочены']] as const).map(([value, label]) =>
             <Choice key={value} label={label} selected={scope === value} disabled={busy}
@@ -118,17 +119,17 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
           <Text style={ui.eyebrow}>Статус</Text>
           <View style={ui.row}>
             <Choice label="Все" selected={!filter} disabled={busy} onPress={() => { if (filter) { setPage(undefined); setFilter(''); } }} />
-            {Object.entries(statuses).map(([key, label]) => <Choice key={key} label={label} selected={filter === key}
+            {Object.entries(statuses).filter(([key]) => !contractor || ['ASSIGNED', 'IN_PROGRESS', 'REVIEW', 'COMPLETED'].includes(key)).map(([key, label]) => <Choice key={key} label={label} selected={filter === key}
               disabled={busy} onPress={() => { if (filter !== key) { setPage(undefined); setFilter(key as Status); } }} />)}
           </View>
         </View>
         {page?.items.map(report => <ReportCard key={report.id} report={report} onOpen={() => onReport(report.id)} />)}
-        {!busy && page?.items.length === 0 && <Text style={ui.muted}>{filter || inspector ? 'Заявок пока нет.' : 'Здесь будут ваши заявки.'}</Text>}
+        {!busy && page?.items.length === 0 && <Text style={ui.muted}>{contractor ? 'Назначенных нарядов пока нет.' : filter || inspector ? 'Заявок пока нет.' : 'Здесь будут ваши заявки.'}</Text>}
         {page?.before ? <Button label="Загрузить ещё" secondary disabled={busy} onPress={() => void more()} /> : null}
       </>}
       {section === 'map' && <>
         <Text style={ui.title}>Карта заявок</Text>
-        <Text style={ui.muted}>{inspector ? 'Последние 200 заявок. Нажмите на отметку для просмотра карточки.' : 'Ваши заявки. Нажмите на отметку для просмотра карточки.'}</Text>
+        <Text style={ui.muted}>{inspector ? 'Последние 200 заявок.' : contractor ? 'Ваши наряды.' : 'Ваши заявки.'} Нажмите на отметку для просмотра карточки.</Text>
         {points && <ReportMap reports={points} onOpen={onReport} />}
         {points?.length === 0 && <Text style={ui.muted}>На карте пока нет заявок.</Text>}
       </>}
@@ -142,7 +143,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout }: {
       {section === 'profile' && <>
         <Text style={ui.title}>Профиль</Text>
         <View style={ui.card}><Text style={ui.heading}>{session.user.name}</Text><Text style={ui.body}>{session.user.email}</Text>
-          <Text style={ui.muted}>{inspector ? 'Инспектор' : 'Житель'}</Text></View>
+          <Text style={ui.muted}>{inspector ? 'Инспектор' : contractor ? 'Подрядчик' : 'Житель'}</Text></View>
         {stats && <Statistics stats={stats.data} district={district} days={days} busy={busy}
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
         <Button label="Справка" onPress={onHelp} />

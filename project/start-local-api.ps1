@@ -62,8 +62,10 @@ try {
     $env:INSPECTOR_EMAIL = 'inspector2@example.test'
     $env:INSPECTOR_PASSWORD = 'RoadTestInspector2026'
     $env:INSPECTOR_NAME = 'Инспектор 2'
+    $env:CONTRACTOR_EMAIL = 'contractor@example.test'
+    $env:CONTRACTOR_PASSWORD = 'RoadTestContractor2026'
     npm.cmd run seed
-    Confirm-ExitCode $LASTEXITCODE 'Не удалось создать второго инспектора'
+    Confirm-ExitCode $LASTEXITCODE 'Не удалось создать второго инспектора и подрядчика'
     npm.cmd start
     Confirm-ExitCode $LASTEXITCODE 'Сервер завершился с ошибкой'
 } finally {

@@ -10,11 +10,13 @@ datasource db {
 enum Role {
   RESIDENT
   INSPECTOR
+  CONTRACTOR
 }
 
 enum Status {
   PENDING
   ACCEPTED
+  ASSIGNED
   IN_PROGRESS
   REVIEW
   COMPLETED
@@ -35,13 +37,17 @@ model User {
   createdAt    DateTime @default(now())
   reports      Defect[] @relation("author")
   assignments  Defect[] @relation("inspector")
+  currentWork  Task[]
   history      StatusHistory[]
+  workOrders   WorkOrderRevision[] @relation("contractor")
+  workIssued   WorkOrderRevision[] @relation("issuer")
 }
 
 model DefectType {
   id      String   @id
   label   String
   weight  Int
+  rateKopecks Int @default(0)
   defects Defect[]
 }
 
@@ -94,6 +100,7 @@ model DefectPhoto {
   defectId  Int
   defect    Defect    @relation(fields: [defectId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
+  submission WorkSubmission?
 }
 
 model StatusHistory {
@@ -125,4 +132,44 @@ model Task {
   instruction String
   deadline    DateTime
   completedAt DateTime?
+  contractorId String?
+  contractor   User? @relation(fields: [contractorId], references: [id])
+  revisions   WorkOrderRevision[]
+
+  @@index([contractorId, defectId])
+}
+
+model WorkOrderRevision {
+  id           Int      @id @default(autoincrement())
+  taskId       Int
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  number       Int
+  contractorId String
+  contractor   User     @relation("contractor", fields: [contractorId], references: [id])
+  issuerId     String
+  issuer       User     @relation("issuer", fields: [issuerId], references: [id])
+  instruction  String
+  area         Float
+  rateKopecks  Int
+  costKopecks  BigInt
+  deadline     DateTime
+  issuedAt     DateTime @default(now())
+  acceptedAt   DateTime?
+  submissions  WorkSubmission[]
+
+  @@unique([taskId, number])
+  @@index([contractorId, taskId])
+}
+
+model WorkSubmission {
+  id          Int      @id @default(autoincrement())
+  revisionId  Int
+  revision    WorkOrderRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  area        Float
+  note        String
+  photoId     String   @unique
+  photo       DefectPhoto @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  submittedAt DateTime @default(now())
+
+  @@index([revisionId, id])
 }

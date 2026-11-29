@@ -16,6 +16,8 @@ RESIDENT = "resident@example.test"
 RESIDENT_PASSWORD = "RoadTestResident2026"
 INSPECTOR = "inspector@example.test"
 INSPECTOR_PASSWORD = "RoadTestInspector2026"
+CONTRACTOR = "contractor@example.test"
+CONTRACTOR_PASSWORD = "RoadTestContractor2026"
 
 
 def adb(*args):
@@ -195,12 +197,31 @@ def run():
     enter("Результат осмотра", "Pothole confirmed during inspection.", scroll=4)
     enter("Площадь, м²", "0.75", scroll=3)
     enter("Задание", "Repair the damaged pavement.", scroll=3)
+    tap("Дорожная служба", scroll=3)
     tap("Назначить работы", scroll=3)
+    find("Назначена подрядчику", scroll=-5)
+    screenshot("04a-assigned")
+    back()
+    logout()
+
+    print("05 Accept the order and submit evidence as the assigned contractor.")
+    sign_in(CONTRACTOR, CONTRACTOR_PASSWORD)
+    find("Мои наряды")
+    tap(ADDRESS, pattern=True, scroll=3)
+    tap("Принять наряд", scroll=7)
+    enter("Фактический объём, м²", "0.68", scroll=6)
     enter("Комментарий к результату", "Pavement repaired.", scroll=4)
     choose_photo()
     find("Фото результата", scroll=1)
     tap("Передать на приёмку", scroll=3)
-    tap("Принять работы", scroll=3)
+    find("На приёмке", scroll=-7)
+    back()
+    logout()
+    sign_in("inspector2@example.test", INSPECTOR_PASSWORD)
+    tap(ADDRESS, pattern=True, scroll=3)
+    find(r"Протокол.*0[.,]68", pattern=True, scroll=6)
+    screenshot("04c-protocol")
+    tap("Принять работы", scroll=4)
     tap(r"(?i)^подтвердить$", pattern=True)
     find("Срок работ", scroll=-5)
     screenshot("04-inspection")
@@ -212,7 +233,7 @@ def run():
     screenshot("04b-statistics")
     logout()
 
-    print("05 Confirm the map marker opens the completed report as resident.")
+    print("06 Confirm the map marker opens the completed report as resident.")
     sign_in(RESIDENT, RESIDENT_PASSWORD)
     tap("Карта")
     find("Карта заявок")
@@ -225,7 +246,7 @@ def run():
     find(ADDRESS)
     screenshot("06-completed")
 
-    print("06 Verify both protected photos finish loading and check the status history.")
+    print("07 Verify both protected photos finish loading and check the status history.")
     tap(r"^После работ", pattern=True, scroll=4)
     swipe()
     find("Фотография заявки", scroll=2)
@@ -242,11 +263,11 @@ def run():
     screenshot("10-history")
     back()
     tap("Обновления")
-    find("Непрочитанных: 5")
+    find("Непрочитанных: 6")
     tap("Открыть заявку")
     find("Выполнена")
     back()
-    find("Непрочитанных: 4")
+    find("Непрочитанных: 5")
     screenshot("11-updates")
     print("PASS: complete Android workflow with lifecycle, photos, feedback and updates.")
 
