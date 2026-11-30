@@ -10,6 +10,7 @@ coverage/
 *.apk
 *.aab
 google-services.json
+*-firebase-adminsdk-*.json
 app/android/
 app/ios/
 server/uploads/
