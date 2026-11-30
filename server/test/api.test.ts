@@ -356,6 +356,8 @@ test('Push: транзакционная очередь, повтор, квит�
 
   assert.equal((await request('/push/device', 'DELETE', resident, { token })).status, 204);
   assert.equal((await request('/push/device', 'PUT', inspector, { token: `ExpoPushToken[${randomUUID()}]` })).status, 204);
+  const contractorToken = `ExpoPushToken[${randomUUID()}]`;
+  assert.equal((await request('/push/device', 'PUT', performer.token, { token: contractorToken })).status, 204);
   assert.equal((await inspect(report.id, 2)).status, 200);
   assert.equal((await request(`${path}/work`, 'PUT', engineer, {
     contractorId: performer.id, version: 3, instruction: 'Восстановить покрытие', area: 2,
@@ -365,10 +367,25 @@ test('Push: транзакционная очередь, повтор, квит�
   await Promise.all([enqueueOverdue(db), enqueueOverdue(db)]);
   const events = await db.pushEvent.findMany({ where: { defectId: report.id, kind: 'SLA_OVERDUE' }, include: { deliveries: true } });
   assert.equal(events.length, 2);
-  assert.deepEqual(events.map(event => event.deliveries.length).sort(), [0, 1]);
-  const invalidDevice = expoTransport(async () => Response.json({ data: [{ status: 'error', details: { error: 'DeviceNotRegistered' } }] }));
-  await deliverPush(db, invalidDevice, new Date());
-  const failed = await db.pushDelivery.findFirstOrThrow({ where: { event: { defectId: report.id, kind: 'SLA_OVERDUE' } }, include: { device: true } });
+  assert.deepEqual(events.map(event => event.deliveries.length), [1, 1]);
+  const assigned = events.find(event => event.userId === performer.id);
+  assert.ok(assigned);
+  const escalationProvider = expoTransport(async (url, options) => {
+    assert.ok(String(url).endsWith('/send'));
+    const [packet] = JSON.parse(String(options?.body));
+    if (packet.to === contractorToken) {
+      assert.deepEqual(packet.data, { reportId: report.id, userId: performer.id });
+      assert.match(packet.body, /Превышен срок работ/);
+      return Response.json({ data: [{ status: 'ok', id: 'contractor-ticket' }] });
+    }
+    return Response.json({ data: [{ status: 'error', details: { error: 'DeviceNotRegistered' } }] });
+  });
+  await deliverPush(db, escalationProvider);
+  const contractorDelivery = await db.pushDelivery.findUniqueOrThrow({ where: { id: assigned.deliveries[0].id } });
+  assert.equal(contractorDelivery.ticket, 'contractor-ticket');
+  const failed = await db.pushDelivery.findFirstOrThrow({
+    where: { event: { defectId: report.id, kind: 'SLA_OVERDUE', userId: { not: performer.id } } }, include: { device: true },
+  });
   assert.equal(failed.failure, 'DeviceNotRegistered');
   assert.ok(failed.device.revokedAt);
 });
