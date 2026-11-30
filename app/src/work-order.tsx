@@ -3,9 +3,10 @@ import { Image, Text, View } from 'react-native';
 import { api, ApiError, localDate, message, type Catalog, type ReportDetail } from './api';
 import { catalogSchema, inspectorsSchema, reportDetailSchema } from './contracts';
 import { selectPhoto } from './photo';
+import { useWorkingDraft } from './working-draft';
 import { Button, Choice, Field, Loading, ui } from './ui';
 
-type WorkProps = { report: ReportDetail; token: string; onUpdated: (report: ReportDetail) => void; onRefresh: () => Promise<void> };
+type WorkProps = { draftKey: string; report: ReportDetail; token: string; onUpdated: (report: ReportDetail) => void; onRefresh: () => Promise<void> };
 const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' });
 const readArea = (value: string) => Number(value.replace(',', '.'));
 const validArea = (value: number) => value > 0 && value <= 100_000;
@@ -14,14 +15,19 @@ function calendarDate(date: Date) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 }
 
-function useWorkRequest({ report, token, onUpdated }: WorkProps) {
+function useWorkRequest({ report, token, onUpdated }: WorkProps, draft: ReturnType<typeof useWorkingDraft>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   async function submit(suffix: string, method: string, fields: object) {
     setBusy(true);
     setError('');
-    try { onUpdated(await api(reportDetailSchema, `/reports/${report.id}/work${suffix}`, token, method, { version: report.version, ...fields })); }
+    try {
+      await draft.flush();
+      const updated = await api(reportDetailSchema, `/reports/${report.id}/work${suffix}`, token, method, { version: report.version, ...fields });
+      await draft.clear();
+      onUpdated(updated);
+    }
     catch (failure) {
       setError(message(failure));
       if (failure instanceof ApiError && [404, 409].includes(failure.status)) setStale(true);
@@ -44,12 +50,14 @@ export function WorkOrderEditor(props: WorkProps) {
   const [expanded, setExpanded] = useState(!current);
   const [catalog, setCatalog] = useState<Catalog>();
   const [contractors, setContractors] = useState<{ id: string; name: string }[]>();
-  const [contractorId, setContractorId] = useState(current?.contractor.id ?? report.zone?.contractorId ?? '');
-  const [area, setArea] = useState((current?.area ?? report.area)?.toString() ?? '');
-  const [instruction, setInstruction] = useState(current?.instruction ?? '');
-  const [deadline, setDeadline] = useState(() => calendarDate(current ? new Date(current.deadline) : new Date(Date.now() + 604_800_000)));
+  const saved = useWorkingDraft(props.draftKey + ':order', {
+    contractorId: current?.contractor.id ?? report.zone?.contractorId ?? '',
+    area: (current?.area ?? report.area)?.toString() ?? '', instruction: current?.instruction ?? '',
+    deadline: calendarDate(current ? new Date(current.deadline) : new Date(Date.now() + 604_800_000)),
+  });
+  const { contractorId, area, instruction, deadline } = saved.draft;
   const [loadKey, setLoadKey] = useState(0);
-  const work = useWorkRequest(props);
+  const work = useWorkRequest(props, saved);
   const { setError } = work;
 
   useEffect(() => {
@@ -67,42 +75,42 @@ export function WorkOrderEditor(props: WorkProps) {
   const size = readArea(area);
   const finish = new Date(`${deadline}T23:59:59`);
   const validDeadline = Number.isFinite(finish.getTime()) && calendarDate(finish) === deadline && finish.getTime() > Date.now();
-  const disabled = work.busy || work.stale;
+  const disabled = work.busy || work.stale || !saved.ready;
   if (!expanded) return <Button label="Изменить наряд" secondary onPress={() => setExpanded(true)} />;
 
   return <View style={ui.card}>
     <Text style={ui.heading}>{current ? 'Новая версия наряда' : 'Выдача наряда'}</Text>
     {catalog && contractors ? <>
       <Text style={ui.body}>Вид работ · {report.type.label}</Text>
-      <Field label="Площадь, м²" keyboardType="decimal-pad" value={area} onChangeText={setArea} editable={!disabled} />
+      <Field label="Площадь, м²" keyboardType="decimal-pad" value={area} onChangeText={value => saved.update('area', value)} editable={!disabled} />
       <Text style={ui.muted}>{rate ? `${currency.format(rate / 100)} за м². ${validArea(size) ? `Смета: ${currency.format(Math.round(size * rate) / 100)}` : ''}` : 'В справочнике отсутствует расценка для этого вида работ.'}</Text>
-      <Field label="Задание" value={instruction} onChangeText={setInstruction} multiline maxLength={1000} editable={!disabled} />
-      <Field label="Срок, ГГГГ-ММ-ДД" value={deadline} onChangeText={setDeadline} maxLength={10} editable={!disabled} />
+      <Field label="Задание" value={instruction} onChangeText={value => saved.update('instruction', value)} multiline maxLength={1000} editable={!disabled} />
+      <Field label="Срок, ГГГГ-ММ-ДД" value={deadline} onChangeText={value => saved.update('deadline', value)} maxLength={10} editable={!disabled} />
       <Text style={ui.body}>Подрядчик</Text>
       <View style={ui.row}>{contractors.map(person => <Choice key={person.id} label={person.name} selected={contractorId === person.id}
-        disabled={disabled} onPress={() => setContractorId(person.id)} />)}</View>
+        disabled={disabled} onPress={() => saved.update('contractorId', person.id)} />)}</View>
       {!contractors.length && <Text style={ui.muted}>Добавьте учётную запись подрядчика, чтобы выдать наряд.</Text>}
       <Button label={current ? 'Выдать новую версию' : 'Назначить работы'}
         disabled={disabled || !contractorId || !rate || !validArea(size) || !validDeadline || instruction.trim().length < 3}
         onPress={() => void work.submit('', 'PUT', { contractorId, instruction, area: size, deadline: finish.toISOString() })} />
     </> : work.error ? <Button label="Повторить загрузку справочников" secondary onPress={() => setLoadKey(loadKey + 1)} /> : <Loading />}
+    {!!saved.error && <Text style={ui.error} accessibilityRole="alert">{saved.error}</Text>}
     <WorkFeedback {...work} onRefresh={props.onRefresh} />
   </View>;
 }
 
 export function ContractorActions(props: WorkProps) {
   const { report } = props;
-  const [area, setArea] = useState('');
-  const [note, setNote] = useState('');
-  const [photo, setPhoto] = useState<{ uri: string; base64: string }>();
+  const saved = useWorkingDraft(props.draftKey + ':contractor', {});
+  const { area, note, photo } = saved.draft;
   const [selecting, setSelecting] = useState(false);
-  const work = useWorkRequest(props);
-  const disabled = work.busy || work.stale || selecting;
+  const work = useWorkRequest(props, saved);
+  const disabled = work.busy || work.stale || selecting || !saved.ready;
   const size = readArea(area);
   async function attach(camera: boolean) {
     setSelecting(true);
     work.setError('');
-    try { const selected = await selectPhoto(camera); if (selected) setPhoto(selected); }
+    try { const selected = await selectPhoto(camera); if (selected) await saved.attach(selected); }
     catch (failure) { work.setError(message(failure)); }
     finally { setSelecting(false); }
   }
@@ -110,14 +118,15 @@ export function ContractorActions(props: WorkProps) {
   return <View style={ui.card}>
     <Text style={ui.heading}>{report.status === 'ASSIGNED' ? 'Подтверждение наряда' : 'Протокол устранения'}</Text>
     {report.status === 'ASSIGNED' ? <Button label="Принять наряд" disabled={disabled} onPress={() => void work.submit('/accept', 'POST', {})} /> : <>
-      <Field label="Фактический объём, м²" value={area} onChangeText={setArea} keyboardType="decimal-pad" editable={!disabled} />
-      <Field label="Комментарий к результату" value={note} onChangeText={setNote} multiline maxLength={1500} editable={!disabled} />
+      <Field label="Фактический объём, м²" value={area} onChangeText={value => saved.update('area', value)} keyboardType="decimal-pad" editable={!disabled} />
+      <Field label="Комментарий к результату" value={note} onChangeText={value => saved.update('note', value)} multiline maxLength={1500} editable={!disabled} />
       {photo && <Image source={{ uri: photo.uri }} style={{ height: 150, width: '100%' }} accessibilityLabel="Фото результата" />}
       <View style={ui.row}><Button label="Снять фото" secondary disabled={disabled} onPress={() => void attach(true)} />
         <Button label="Из галереи" secondary disabled={disabled} onPress={() => void attach(false)} /></View>
       <Button label="Передать на приёмку" disabled={disabled || !photo || !validArea(size) || note.trim().length < 3}
         onPress={() => void work.submit('/result', 'POST', { area: size, note, photo: photo?.base64 })} />
     </>}
+    {!!saved.error && <Text style={ui.error} accessibilityRole="alert">{saved.error}</Text>}
     <WorkFeedback {...work} onRefresh={props.onRefresh} />
   </View>;
 }
