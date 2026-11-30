@@ -6,3 +6,4 @@
 !prisma/**
 !src/
 !src/**
+!start-hosted.sh
