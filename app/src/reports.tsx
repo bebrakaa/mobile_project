@@ -96,15 +96,15 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
-      {moderator && report.status === 'PENDING' && <ModerationActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {moderator && report.status === 'PENDING' && <ModerationActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && !contractor && <WorkOrderHistory revisions={revisions} />}
-      {editOrder && <WorkOrderEditor key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {mayEdit && <InspectorActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {contractor && <ContractorActions key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {editOrder && <WorkOrderEditor key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && <InspectorActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {contractor && <ContractorActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && contractor && <WorkOrderHistory revisions={revisions} />}
       {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
-        <Assignment key={report.version} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+        <Assignment key={`${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {moderator && report.status === 'PENDING' && <View style={ui.card}>
         <Text style={ui.heading}>Заявки рядом</Text>
         <Button label="Проверить дубликаты" secondary onPress={() => void api(nearbySchema, `/reports/${id}/nearby`, session.token)
