@@ -7,9 +7,7 @@ services:
     branch: main
     rootDir: server
     healthCheckPath: /health
-    dockerCommand: >-
-      sh -ec 'npm run migrate && npm run seed &&
-      exec node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts'
+    dockerCommand: sh /app/start-hosted.sh
     envVars:
       - key: DATABASE_URL
         sync: false
