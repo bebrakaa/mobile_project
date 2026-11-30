@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: road-monitor-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: server
+    healthCheckPath: /health
+    dockerCommand: >-
+      sh -ec 'npm run migrate && npm run seed &&
+      exec node --experimental-strip-types --disable-warning=ExperimentalWarning src/index.ts'
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: TRUST_SINGLE_PROXY
+        value: '1'
+      - key: PUSH_ENABLED
+        value: '0'
