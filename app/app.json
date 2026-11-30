@@ -2,20 +2,46 @@
   "expo": {
     "name": "Дорожный монитор",
     "slug": "road-monitor",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "ru.bebrakaa.roadmonitor",
-      "versionCode": 1,
-      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_BACKGROUND_LOCATION"]
+      "versionCode": 2,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ]
     },
     "plugins": [
       "expo-secure-store",
-      ["expo-notifications", { "defaultChannel": "road-updates" }],
-      ["expo-image-picker", { "microphonePermission": false }],
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": false } }]
-    ]
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "road-updates"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": false
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "58540535-d382-45a3-850e-7ec09698c2e7"
+      }
+    },
+    "owner": "berkano11"
   }
 }
