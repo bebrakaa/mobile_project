@@ -1,6 +1,6 @@
 # Проверка push с локальным API на Windows
 
-Для теста нужен Android с Google Play Services и интернетом. API и PostgreSQL работают на компьютере. Телефон обращается к API по USB через `adb reverse`, а уведомления получает через Expo и Firebase. Сборка выполняется локально в Gradle. [Требования Expo к устройству](https://docs.expo.dev/push-notifications/push-notifications-setup/#prerequisites)
+Для теста нужен Android с Google Play Services и интернетом. API и PostgreSQL работают на компьютере. Телефон обращается к API через `adb reverse` по USB или Wi-Fi, а уведомления получает через Expo и Firebase. Сборка выполняется локально в Gradle. [Требования Expo к устройству](https://docs.expo.dev/push-notifications/push-notifications-setup/#prerequisites)
 
 ## Настроить аккаунты
 
@@ -22,7 +22,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\project\start-local-ap
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\project\build-local-push.ps1 -ExpoProjectId '<UUID проекта Expo>' -GoogleServicesFile 'C:\путь\google-services.json'
 ```
 
-Откройте отладку по USB на телефоне и подтвердите подключение. Тестовый APK содержит JavaScript и запускается без Metro. Путь к APK выводится после сборки.
+Подключите телефон по USB или включите беспроводную отладку на Android 11 и новее. Для Wi-Fi выполните `adb pair IP:ПОРТ_СОПРЯЖЕНИЯ` с адресом из окна с кодом, затем `adb connect IP:ПОРТ_ПОДКЛЮЧЕНИЯ` с адресом на главном экране беспроводной отладки. При активном VPN проверьте, что адрес телефона доступен по локальной сети. Тестовый APK содержит JavaScript и запускается без Metro. Путь к APK выводится после сборки. [Беспроводная отладка Android](https://developer.android.com/tools/adb#wireless)
 
 ```powershell
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
