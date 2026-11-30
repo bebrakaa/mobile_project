@@ -9,6 +9,7 @@ RUN npm ci --include=dev --no-audit --no-fund
 COPY --chown=node:node prisma ./prisma
 RUN npm run generate
 COPY --chown=node:node src ./src
+COPY --chown=node:node start-hosted.sh ./start-hosted.sh
 ENV NODE_ENV=production
 EXPOSE 4000
 CMD ["node", "--experimental-strip-types", "--disable-warning=ExperimentalWarning", "src/index.ts"]
