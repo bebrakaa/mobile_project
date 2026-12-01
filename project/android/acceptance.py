@@ -90,7 +90,7 @@ def enter(label, value, *, scroll=0):
     tap(label, field=True, scroll=scroll)
     adb("shell", "input", "text", value.replace(" ", "%s"))
     state = adb("shell", "dumpsys", "input_method")
-    if b"mInputShown=true" in state or b"mIsInputViewShown=true" in state:
+    if b"mInputShown=true" in state:
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(.3)
 

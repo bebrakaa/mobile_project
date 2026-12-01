@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, message } from './api';
 import { publicMapSchema, publicVoteSchema, type PublicMapData } from './contracts';
-import { ReportMap } from './map';
+import { InspectionMap } from './inspection-map';
 import { Badge, Button, Loading, ui } from './ui';
 
 export function PublicMap({ token }: { token: string }) {
@@ -36,7 +36,7 @@ export function PublicMap({ token }: { token: string }) {
   return <>
     <Text style={ui.heading}>Публичные дефекты</Text>
     <Text style={ui.muted}>Выберите отметку, чтобы увидеть статус и поддержать приоритет работ.</Text>
-    {data && <ReportMap reports={data.points} onOpen={setSelectedId} />}
+    {data && <InspectionMap points={data.points} token={token} inspector={false} onOpen={setSelectedId} />}
     {!busy && data?.points.length === 0 && <Text style={ui.muted}>Публичных отметок пока нет.</Text>}
     {data?.limited && <Text style={ui.muted}>На карте показаны последние 200 опубликованных дефектов.</Text>}
     {selected && <View style={ui.card}>

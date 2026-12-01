@@ -19,8 +19,14 @@ export function useWorkingDraft(key: string, initial: Partial<Draft>) {
     void store.load().then(async restored => {
       if (!restored) return;
       if (restored.photo) {
-        const file = new File(restored.photo.uri);
-        restored.photo = file.exists ? { uri: file.uri, base64: await file.base64() } : undefined;
+        try {
+          const file = new File(restored.photo.uri);
+          if (!file.exists) throw new Error('missing attachment');
+          restored.photo = { uri: file.uri, base64: await file.base64() };
+        } catch {
+          restored.photo = undefined;
+          if (active) setError('Файл фотографии черновика недоступен. Приложите фото снова.');
+        }
       }
       if (active) {
         photoPath.current = restored.photo?.uri;
@@ -56,7 +62,11 @@ export function useWorkingDraft(key: string, initial: Partial<Draft>) {
   }
 
   async function clear() {
-    await store.clear();
+    try { await store.clear(); }
+    catch {
+      // The server acknowledged the action. Its next version uses a different draft key.
+      return;
+    }
     if (photoPath.current) {
       try { new File(photoPath.current).delete(); } catch { /* The saved action remains available on the server. */ }
     }
