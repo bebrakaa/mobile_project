@@ -16,3 +16,4 @@ app/ios/
 server/uploads/
 .local/
 acceptance-output/
+app/src/generated/
