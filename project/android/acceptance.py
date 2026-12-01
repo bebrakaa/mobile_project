@@ -309,7 +309,7 @@ def run():
     sign_in(RESIDENT, RESIDENT_PASSWORD)
     tap("Карта")
     find("Карта заявок")
-    find("Leaflet", pattern=True, timeout=45)
+    find("Карта дорожных дефектов", timeout=45)
     webview = next(node for node in ui() if node.get("class") == "android.webkit.WebView")
     x, y = center(webview)
     screenshot("05-map")

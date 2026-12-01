@@ -1,13 +1,14 @@
 {
   "name": "road-monitor",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "main": "index.js",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "postinstall": "patch-package",
+    "postinstall": "patch-package && npm run build:map",
+    "build:map": "node scripts/build-map.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.mjs"
   },
@@ -26,6 +27,7 @@
     "expo-secure-store": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
+    "ol": "10.11.0",
     "punycode": "^2.3.1",
     "react": "19.2.3",
     "react-native": "0.86.3",
@@ -38,6 +40,7 @@
   "private": true,
   "devDependencies": {
     "@types/react": "~19.2.4",
+    "esbuild": "0.27.0",
     "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
