@@ -52,10 +52,11 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
   }
   const mayEdit = report && inspector && (!report.inspector || report.inspector.id === session.user.id);
   const revisions = report?.task?.revisions ?? [];
+  const formKey = report ? `working:${session.user.id}:${report.id}:${report.version}` : '';
   const editOrder = report && issuer && (report.status === 'INSPECTED' || (revisions.length > 0 && ['ASSIGNED', 'IN_PROGRESS'].includes(report.status)));
 
   return <PageView>
-    {report && <>
+    {report && report.id === id && <>
       <Text style={ui.title}>{report.type.label}</Text>
       <Badge status={report.status} />
       <View style={ui.card}>
@@ -96,15 +97,15 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
       </View>}
-      {moderator && report.status === 'PENDING' && <ModerationActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {moderator && report.status === 'PENDING' && <ModerationActions key={formKey + ':moderation'} draftKey={formKey} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && report.status === 'ACCEPTED' && report.inspector && <InspectionForm key={formKey + ':inspection'} draftKey={formKey} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && !contractor && <WorkOrderHistory revisions={revisions} />}
-      {editOrder && <WorkOrderEditor key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {mayEdit && <InspectorActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
-      {contractor && <ContractorActions key={`${session.user.id}:${id}:${report.version}`} draftKey={`working:${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {editOrder && <WorkOrderEditor key={formKey + ':order'} draftKey={formKey} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {mayEdit && <InspectorActions key={formKey + ':acceptance'} draftKey={formKey} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+      {contractor && <ContractorActions key={formKey + ':contractor'} draftKey={formKey} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {revisions.length > 0 && contractor && <WorkOrderHistory revisions={revisions} />}
       {mayEdit && report.inspector && !['COMPLETED', 'REJECTED'].includes(report.status) &&
-        <Assignment key={`${session.user.id}:${id}:${report.version}`} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
+        <Assignment key={formKey + ':assignment'} report={report} token={session.token} onUpdated={applyUpdate} onRefresh={load} />}
       {moderator && report.status === 'PENDING' && <View style={ui.card}>
         <Text style={ui.heading}>Заявки рядом</Text>
         <Button label="Проверить дубликаты" secondary onPress={() => void api(nearbySchema, `/reports/${id}/nearby`, session.token)

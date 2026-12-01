@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { type MapReport, type Point } from './api';
 import type { GeoFeature, HeatCell, InspectionRoute } from './contracts';
-import { ui } from './ui';
+import { Button, ui } from './ui';
 
 const city = { latitude: 56.129, longitude: 40.407 };
 const tileUrl = process.env.EXPO_PUBLIC_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -45,7 +45,8 @@ function mapHtml(center: Point, points: MapReport[], picking: boolean, selected:
         radius: 9, color: 'white', weight: 2, fillColor: color, fillOpacity: 1,
       }).addTo(map);
       data.points.forEach(point => marker(point, '#a34311').on('click', () => send({ id: point.id })));
-      if (data.points.length > 1) map.fitBounds(data.points.map(point => [point.latitude, point.longitude]), { padding: [24,24], maxZoom: 15 });
+      const extent = data.location ? [...data.points, data.location] : data.points;
+      if (extent.length > 1) map.fitBounds(extent.map(point => [point.latitude, point.longitude]), { padding: [24,24], maxZoom: 15 });
       if (data.route?.points.length) {
         const coordinates = [data.route.start, ...data.route.points].map(point => [point.latitude, point.longitude]);
         L.polyline(coordinates, { color: '#166a82', weight: 4, dashArray: '7 6', interactive: false }).addTo(map);
@@ -79,7 +80,10 @@ export function ReportMap({ initial, reports, onPick, onOpen, layers, route, loc
     baseUrl: 'https://bebrakaa.github.io/mobile_project/',
   }), [initial, reports, picking, layers, route, location, heat]);
   return <View style={[ui.card, { padding: 0, overflow: 'hidden', height: picking ? 230 : 370 }]}>
-    {failed ? <Text style={[ui.muted, { padding: 12 }]}>Карта недоступна. Проверьте подключение.</Text> :
+    {failed ? <View style={{ padding: 12, gap: 12 }}>
+      <Text style={ui.muted}>Карта недоступна. Проверьте подключение.</Text>
+      <Button label="Повторить загрузку карты" secondary onPress={() => setFailed(false)} />
+    </View> :
       <WebView source={source} applicationNameForUserAgent="RoadMonitor/1.0 (+https://bebrakaa.github.io/mobile_project/)"
         originWhitelist={['https://bebrakaa.github.io', 'about:blank']}
         onShouldStartLoadWithRequest={request => request.url === 'about:blank' || request.url === source.baseUrl}
