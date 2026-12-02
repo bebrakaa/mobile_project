@@ -160,8 +160,10 @@ export function GeoEditor({ session, onLogout, onHelp }: { session: Session; onL
 
   const visible = features.filter(feature => feature.kind === filter);
   return <PageView>
-    <Text style={ui.title}>Пространственный справочник</Text>
-    <Text style={ui.muted}>{session.user.name} · ГИС-специалист</Text>
+    <View style={ui.hero}>
+      <Text accessibilityRole="header" style={[ui.title, ui.onHero, { fontSize: 26 }]}>Пространственный справочник</Text>
+      <Text style={[ui.muted, ui.onHero]}>{session.user.name} · ГИС-специалист</Text>
+    </View>
     {editing ? <FeatureForm feature={editing === 'new' ? undefined : editing} session={session} close={() => setEditing(undefined)} saved={feature => {
       setFeatures(items => [...items.filter(item => item.id !== feature.id), feature].sort((a, b) => a.name.localeCompare(b.name, 'ru')));
       setFilter(feature.kind);
@@ -170,9 +172,12 @@ export function GeoEditor({ session, onLogout, onHelp }: { session: Session; onL
     }} /> : <>
       {!!notice && <Text accessibilityLiveRegion="polite" style={ui.body}>{notice}</Text>}
       <Button label="Добавить объект" onPress={() => { setNotice(''); setEditing('new'); }} />
-      <View style={ui.row}>{kinds.map(key => <Choice key={key} label={layerLabels[key]} selected={key === filter} onPress={() => setFilter(key)} />)}</View>
-      <Field label="Центр области · долгота широта" value={search} onChangeText={setSearch} maxLength={60} />
-      <Button label="Найти объекты рядом" secondary onPress={loadNear} />
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.heading}>Слои карты</Text>
+        <View style={ui.row}>{kinds.map(key => <Choice key={key} label={layerLabels[key]} selected={key === filter} onPress={() => setFilter(key)} />)}</View>
+        <Field label="Центр области · долгота широта" value={search} onChangeText={setSearch} maxLength={60} />
+        <Button label="Найти объекты рядом" secondary onPress={loadNear} />
+      </View>
       <ReportMap layers={visible} initial={viewCenter} />
       {busy && <Loading />}
       {limited && <Text style={ui.muted}>Показано 250 объектов. Укажите другую область для поиска.</Text>}

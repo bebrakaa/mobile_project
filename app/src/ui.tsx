@@ -1,51 +1,62 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { statuses, type Status } from './api';
 
-export const color = { paper: '#F7F5F0', ink: '#25241F', muted: '#645F55', line: '#E0DBD0', accent: '#A34311', white: '#FFFFFF' };
+export const color = {
+  paper: '#F7F5F0', ink: '#25241F', muted: '#645F55', line: '#E0DBD0',
+  accent: '#A34311', darkAccent: '#773014', tint: '#F6E7DA', cream: '#FFF3E9', white: '#FFFFFF',
+};
 export const ui = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  stack: { padding: 20, gap: 12 },
+  stack: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 28, gap: 16 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  title: { fontSize: 32, fontWeight: '800', letterSpacing: -0.6, color: color.ink },
-  heading: { fontSize: 20, fontWeight: '700', color: color.ink },
+  title: { fontSize: 32, fontWeight: '800', letterSpacing: -0.9, color: color.ink },
+  heading: { fontSize: 20, fontWeight: '700', letterSpacing: -0.25, color: color.ink },
   body: { fontSize: 16, lineHeight: 23, color: color.ink },
   muted: { fontSize: 14, lineHeight: 20, color: color.muted },
   eyebrow: { fontSize: 13, fontWeight: '700', color: color.accent },
-  card: { padding: 15, borderRadius: 12, borderWidth: 1, borderColor: color.line, backgroundColor: color.white, gap: 7 },
-  field: { gap: 5 },
-  input: { minHeight: 48, borderWidth: 1, borderColor: color.line, borderRadius: 10, backgroundColor: color.white, padding: 12, fontSize: 16, color: color.ink },
+  card: { padding: 16, borderRadius: 18, borderWidth: 1, borderColor: color.line, backgroundColor: color.white, gap: 10 },
+  hero: { padding: 20, borderRadius: 22, backgroundColor: color.darkAccent, gap: 12 },
+  onHero: { color: color.cream },
+  field: { gap: 7, flexShrink: 1 },
+  input: { minHeight: 50, borderWidth: 1, borderColor: color.line, borderRadius: 12, backgroundColor: '#FCFAF7', paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: color.ink },
   error: { color: '#A12D24', fontSize: 14, lineHeight: 20 },
-  button: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderRadius: 10, borderColor: color.accent, alignItems: 'center', justifyContent: 'center', backgroundColor: color.accent },
+  button: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 12, borderWidth: 1, borderRadius: 13, borderColor: color.accent, alignItems: 'center', justifyContent: 'center', backgroundColor: color.accent, flexShrink: 1 },
   secondary: { backgroundColor: color.white, borderColor: color.line },
   disabled: { opacity: .55 },
+  pressed: { opacity: .76 },
   buttonText: { fontSize: 15, color: color.white, fontWeight: '700', textAlign: 'center' },
   secondaryText: { color: color.accent },
-  badge: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 5, backgroundColor: '#F8E9D6' },
+  badge: { alignSelf: 'flex-start', flexShrink: 1, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, backgroundColor: '#F8E9D6' },
   badgeText: { color: '#75400E', fontWeight: '700', fontSize: 13 },
 });
 
-export function PageView({ children, full = false }: { children: ReactNode; full?: boolean }) {
-  return <SafeAreaView style={ui.page} edges={full ? ['top', 'bottom'] : ['bottom']}>
+export function PageView({ children, full = false, aboveTabs = false }: { children: ReactNode; full?: boolean; aboveTabs?: boolean }) {
+  return <SafeAreaView style={ui.page} edges={full ? ['top', 'bottom'] : aboveTabs ? [] : ['bottom']}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.stack}>{children}</ScrollView>
   </SafeAreaView>;
 }
 
-export function Button({ label, onPress, secondary, disabled }: {
-  label: string; onPress: () => void; secondary?: boolean; disabled?: boolean;
+export function Button({ label, onPress, secondary, disabled, light, style }: {
+  label: string; onPress: () => void; secondary?: boolean; disabled?: boolean; light?: boolean; style?: ViewStyle;
 }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-    onPress={onPress} style={({ pressed }) => [ui.button, secondary && ui.secondary, (pressed || disabled) && ui.disabled]}>
-    <Text style={[ui.buttonText, secondary && ui.secondaryText]}>{label}</Text>
+    onPress={onPress} style={({ pressed }) => [ui.button, secondary && ui.secondary,
+      light && { backgroundColor: color.cream, borderColor: color.cream }, style, pressed && ui.pressed, disabled && ui.disabled]}>
+    <Text style={[ui.buttonText, (secondary || light) && ui.secondaryText]}>{label}</Text>
   </Pressable>;
 }
 
-export function Field({ label, error, multiline, ...props }: TextInputProps & { label: string; error?: string }) {
+export function Field({ label, error, multiline, style, onFocus, onBlur, ...props }: TextInputProps & { label: string; error?: string }) {
+  const [focused, setFocused] = useState(false);
   return <View style={ui.field}>
-    <Text style={ui.body}>{label}</Text>
+    <Text style={[ui.body, { fontWeight: '600' }]}>{label}</Text>
     <TextInput {...props} accessibilityLabel={label} multiline={multiline} placeholderTextColor={color.muted}
-      style={[ui.input, multiline && { minHeight: 84, textAlignVertical: 'top' }, error && { borderColor: '#A12D24' }]} />
+      onFocus={event => { setFocused(true); onFocus?.(event); }}
+      onBlur={event => { setFocused(false); onBlur?.(event); }}
+      style={[ui.input, multiline && { minHeight: 84, textAlignVertical: 'top' }, style,
+        focused && { borderColor: color.accent }, error && { borderColor: '#A12D24' }]} />
     {error && <Text style={ui.error}>{error}</Text>}
   </View>;
 }
@@ -56,9 +67,9 @@ export function Choice({ label, selected, disabled, onPress }: {
   return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [
       ui.secondary,
-      { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, minHeight: 44, borderWidth: 1, justifyContent: 'center' },
-      selected && { borderColor: color.accent, backgroundColor: '#F7E5D9' },
-      (pressed || disabled) && ui.disabled,
+      { paddingHorizontal: 13, paddingVertical: 8, borderRadius: 12, minHeight: 44, borderWidth: 1, flexShrink: 1, justifyContent: 'center' },
+      selected && { borderColor: color.accent, backgroundColor: color.tint },
+      pressed && ui.pressed, disabled && ui.disabled,
     ]}>
     <Text style={{ color: selected ? color.accent : color.ink, fontWeight: selected ? '700' : '500', fontSize: 14 }}>{label}</Text>
   </Pressable>;

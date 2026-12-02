@@ -87,7 +87,13 @@ def tap(label, **options):
 
 
 def enter(label, value, *, scroll=0):
-    tap(label, field=True, scroll=scroll)
+    field = find(label, field=True, scroll=scroll)
+    x, y = center(field)
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.4)
+    previous = field.get("text", "") if label == "Email" else ""
+    if previous and previous != label:
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END", *(["KEYCODE_DEL"] * len(previous)))
     adb("shell", "input", "text", value.replace(" ", "%s"))
     state = adb("shell", "dumpsys", "input_method")
     if b"mInputShown=true" in state:
@@ -229,6 +235,7 @@ def run():
     screenshot("03-pending")
     back()
     logout()
+    find(RESIDENT, field=True)
 
     print("04 Moderate, assign and inspect the report as distinct staff roles.")
     sign_in("moderator@example.test", "RoadTestModerator2026")

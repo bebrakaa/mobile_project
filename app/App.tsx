@@ -4,8 +4,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import * as SecureStore from 'expo-secure-store';
 import { clearLastNotificationResponse, useLastNotificationResponse } from 'expo-notifications';
-import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Image, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import HelpScreen from './screens/HelpScreen';
 import { api, ApiError, message, onExpiredSession, type Session } from './src/api';
@@ -20,6 +20,7 @@ import { Button, Choice, color, Field, Loading, PageView, PrivacyLink, ui } from
 type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined };
 const Stack = createNativeStackNavigator<Routes>();
 const tokenKey = 'road-monitor-session';
+const lastEmailKey = 'road-monitor-last-email';
 
 function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> }) {
   const [register, setRegister] = useState(false);
@@ -29,14 +30,26 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
   const [profile, setProfile] = useState<'resident' | 'road-user'>('resident');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const emailEdited = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    void SecureStore.getItemAsync(lastEmailKey).then(saved => {
+      if (active && !emailEdited.current && saved) setEmail(saved);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   async function submit() {
     setBusy(true);
     setError('');
     try {
       const credentials = { email: email.trim(), password };
-      await onSession(await api(sessionSchema, register ? '/auth/register' : '/auth/login', undefined, 'POST',
-        register ? { ...credentials, name: name.trim(), profile } : credentials));
+      const session = await api(sessionSchema, register ? '/auth/register' : '/auth/login', undefined, 'POST',
+        register ? { ...credentials, name: name.trim(), profile } : credentials);
+      await SecureStore.setItemAsync(lastEmailKey, session.user.email).catch(() => {});
+      await onSession(session);
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -45,27 +58,41 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
   }
 
   return <PageView full>
-    <View style={{ marginTop: 28, marginBottom: 10, gap: 6 }}>
-      <Text style={ui.eyebrow}>Дорожная инфраструктура</Text>
-      <Text style={ui.title}>Дорожный монитор</Text>
-      <Text style={ui.muted}>Сообщайте о дефектах и следите за ходом работ.</Text>
-    </View>
-    <Text style={ui.heading}>{register ? 'Регистрация' : 'Вход'}</Text>
-    {register && <>
-      <Field label="Имя" value={name} onChangeText={setName} autoComplete="name" />
-      <View style={ui.row}>
-        <Choice label="Подаю заявки" selected={profile === 'resident'} disabled={busy} onPress={() => setProfile('resident')} />
-        <Choice label="Пользуюсь публичной картой" selected={profile === 'road-user'} disabled={busy} onPress={() => setProfile('road-user')} />
+    <View style={[ui.hero, { flexDirection: 'row', alignItems: 'flex-start', flexWrap: 'wrap' }]}>
+      <Image source={require('./assets/icon.png')} style={{ width: 52, height: 52, borderRadius: 14 }} accessible={false} />
+      <View style={{ flexGrow: 1, flexBasis: 180, gap: 4 }}>
+        <Text accessibilityRole="header" style={[ui.title, ui.onHero, { fontSize: 27 }]}>Дорожный монитор</Text>
+        <Text style={[ui.muted, ui.onHero]}>Сообщайте о дефектах и следите за ремонтом.</Text>
       </View>
-    </>}
-    <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-    <Field label="Пароль" value={password} onChangeText={setPassword} secureTextEntry autoComplete={register ? 'new-password' : 'current-password'} />
-    {register && <Text style={ui.muted}>От 12 символов.</Text>}
-    {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
-    <Button label={busy ? 'Подождите…' : register ? 'Зарегистрироваться' : 'Войти'} onPress={() => void submit()}
-      disabled={busy || !email.trim() || !password || (register && (name.trim().length < 2 || password.length < 12))} />
-    <Button secondary label={register ? 'У меня есть аккаунт' : 'Создать аккаунт'} disabled={busy}
-      onPress={() => { setRegister(!register); setError(''); }} />
+    </View>
+    <View style={[ui.card, { gap: 14 }]}>
+      <Text accessibilityRole="header" style={ui.heading}>{register ? 'Регистрация' : 'Вход'}</Text>
+      {register && <>
+        <Field label="Имя" value={name} onChangeText={setName} autoComplete="name" />
+        <View style={ui.row}>
+          <Choice label="Подаю заявки" selected={profile === 'resident'} disabled={busy} onPress={() => setProfile('resident')} />
+          <Choice label="Пользуюсь публичной картой" selected={profile === 'road-user'} disabled={busy} onPress={() => setProfile('road-user')} />
+        </View>
+      </>}
+      <Field label="Email" value={email} onChangeText={value => { emailEdited.current = true; setEmail(value); }}
+        keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={!busy}
+        autoComplete={register && Platform.OS === 'android' ? 'username-new' : 'username'} importantForAutofill="yes" />
+      <Field label="Пароль" value={password} onChangeText={setPassword} secureTextEntry={!showPassword}
+        autoCapitalize="none" autoCorrect={false} editable={!busy} importantForAutofill="yes"
+        autoComplete={Platform.OS === 'android' ? (register ? 'password-new' : 'password') : (register ? 'new-password' : 'current-password')} />
+      <View style={[ui.row, { justifyContent: 'space-between' }]}>
+        {register && <Text style={ui.muted}>От 12 символов.</Text>}
+        <Pressable accessibilityRole="button" onPress={() => setShowPassword(value => !value)}
+          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4, marginLeft: 'auto', marginVertical: -6 }}>
+          <Text style={ui.eyebrow}>{showPassword ? 'Скрыть пароль' : 'Показать пароль'}</Text>
+        </Pressable>
+      </View>
+      {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
+      <Button label={busy ? 'Подождите…' : register ? 'Зарегистрироваться' : 'Войти'} onPress={() => void submit()}
+        disabled={busy || !email.trim() || !password || (register && (name.trim().length < 2 || password.length < 12))} />
+      <Button secondary label={register ? 'У меня есть аккаунт' : 'Создать аккаунт'} disabled={busy}
+        onPress={() => { setRegister(!register); setPassword(''); setShowPassword(false); setError(''); }} />
+    </View>
     <PrivacyLink />
   </PageView>;
 }
@@ -135,7 +162,8 @@ function RoadMonitor() {
 
   const resident = session.user.role === 'RESIDENT';
   return <NavigationContainer ref={navigation} onReady={() => setReady(true)}>
-    <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink, headerShadowVisible: false }}>
+    <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink,
+      headerTitleStyle: { fontWeight: '700' }, headerShadowVisible: false, contentStyle: { backgroundColor: color.paper } }}>
       <Stack.Screen name="Home" options={{ title: 'Дорожный монитор' }}>
         {({ navigation }) => session.user.role === 'GIS' ? <GeoEditor session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')} /> :
           <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}

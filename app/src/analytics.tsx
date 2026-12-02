@@ -4,7 +4,7 @@ import { api, localDate, message, statuses, type Status } from './api';
 import { analyticsSchema, registryPageSchema, wearReportSchema, type AnalyticsData, type RegistryPage, type WearData } from './contracts';
 import { materials } from './geo-editor';
 import { ReportMap } from './map';
-import { Badge, Button, Choice, Loading, ui } from './ui';
+import { Badge, Button, Choice, color, Loading, ui } from './ui';
 
 const periods = [['', 'Всё время'], ['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней']] as const;
 const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
@@ -17,9 +17,9 @@ const percent = (part: number, total: number) => total ? `${formatNumber.format(
 
 function Metrics({ data }: { data: AnalyticsData }) {
   return <>
-    <View style={ui.card}>
-      <Text style={ui.heading}>Обращения и сроки</Text>
-      <Text style={ui.body}>Заявки · {data.reports}</Text>
+    <View style={[ui.card, { backgroundColor: color.cream, borderColor: '#E8CBB8' }]}>
+      <Text accessibilityRole="header" style={ui.heading}>Обращения и сроки</Text>
+      <Text style={[ui.heading, ui.secondaryText]}>Заявки · {data.reports}</Text>
       <Text style={ui.body}>Среднее время до решения · {data.meanDecisionMinutes == null ? '—' : `${formatNumber.format(data.meanDecisionMinutes)} мин`}</Text>
       <Text style={ui.body}>Наряды · {data.scheduled}. Принято работ · {data.closed}.</Text>
       <Text style={ui.body}>Сдано в срок · {data.onTime} из {data.closed} ({percent(data.onTime, data.closed)})</Text>
