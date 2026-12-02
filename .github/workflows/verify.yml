@@ -72,6 +72,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
       - run: npm ci
       - run: npm run typecheck
       - run: npm test

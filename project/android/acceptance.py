@@ -174,6 +174,84 @@ def verify_layouts():
         screenshot(f"15-layout-{width}x{height}")
 
 
+def verify_compact_roles():
+    global SCREEN_HEIGHT
+    visitor = "road-user@example.test"
+    visitor_password = "RoadTestVisitor2026"
+    registration = Request("http://127.0.0.1:4000/api/auth/register", json.dumps({
+        "name": "Road Test Visitor", "email": visitor, "password": visitor_password, "profile": "road-user",
+    }).encode(), {"Content-Type": "application/json"})
+    with urlopen(registration, timeout=10) as response:
+        assert response.status == 201
+
+    logout()
+    previous_scale = adb("shell", "settings", "get", "system", "font_scale").decode().strip()
+    try:
+        SCREEN_HEIGHT = 1600
+        adb("shell", "wm", "size", "720x1600")
+        adb("shell", "settings", "put", "system", "font_scale", "1.3")
+        # Relaunch so the compact display and font preference are applied from the first frame.
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        find("Войти", scroll=2)
+        screenshot("16-compact-00-sign-in")
+
+        for role, email, password, heading in [
+            ("resident", RESIDENT, RESIDENT_PASSWORD, "Мои заявки"),
+            ("road-user", visitor, visitor_password, "Публичные дефекты"),
+            ("moderator", "moderator@example.test", "RoadTestModerator2026", "Очередь модерации"),
+            ("inspector", INSPECTOR, INSPECTOR_PASSWORD, "Очередь заявок"),
+            ("engineer", "engineer@example.test", "RoadTestEngineer2026", "Очередь заявок"),
+            ("contractor", CONTRACTOR, CONTRACTOR_PASSWORD, "Мои наряды"),
+            ("gis", "gis@example.test", "RoadTestGis2026", "Пространственный справочник"),
+            ("analyst", "analyst@example.test", "RoadTestAnalyst2026", "Обращения и сроки"),
+            ("admin", "admin@example.test", "RoadTestAdmin2026", "Очередь заявок"),
+        ]:
+            print(f"   Compact viewport 320 dp, font scale 130%: {role}.")
+            sign_in(email, password)
+            find(heading, scroll=2)
+            screenshot(f"16-compact-{role}")
+            if role == "resident":
+                tap(r"Новая заявка", pattern=True, clickable=True, scroll=2)
+                find("Что случилось?")
+                screenshot("16-compact-resident-form")
+                back()
+            elif role == "gis":
+                tap("Добавить объект", clickable=True, scroll=2)
+                find("Новый геообъект")
+                screenshot("16-compact-gis-editor")
+                tap("Закрыть форму", clickable=True, scroll=7)
+                tap("Выйти", clickable=True, scroll=7)
+                find("Войти", scroll=2)
+                continue
+            elif role == "admin":
+                tap("Профиль", clickable=True)
+                tap("Аккаунты и журнал", clickable=True, scroll=4)
+                find("Учётные записи", scroll=2)
+                screenshot("16-compact-admin-accounts")
+                tap("Создать аккаунт", clickable=True, scroll=-2)
+                find("Новый аккаунт")
+                screenshot("16-compact-admin-form")
+                tap("Закрыть создание", clickable=True, scroll=7)
+                tap("Журнал действий", clickable=True, scroll=-6)
+                find("Последние действия")
+                screenshot("16-compact-admin-audit")
+                back()
+            logout()
+    except Exception:
+        screenshot("16-compact-failure")
+        ui()
+        (OUTPUT / "16-compact-failure.xml").write_bytes(adb("exec-out", "cat", "/sdcard/window.xml"))
+        raise
+    finally:
+        if previous_scale == "null":
+            adb("shell", "settings", "delete", "system", "font_scale")
+        else:
+            adb("shell", "settings", "put", "system", "font_scale", previous_scale)
+        adb("shell", "wm", "size", "1080x2160")
+        SCREEN_HEIGHT = 2160
+
+
 def resident_reports():
     base = "http://127.0.0.1:4000/api"
     login = Request(f"{base}/auth/login", json.dumps({"email": RESIDENT, "password": RESIDENT_PASSWORD}).encode(),
@@ -377,7 +455,9 @@ def run():
     logout()
     sign_in("inspector2@example.test", INSPECTOR_PASSWORD)
     verify_layouts()
-    print("PASS: Android lifecycle, contractor protocol, GIS binding, analytics and three viewport sizes.")
+    print("10 Check the primary screen for every role on a compact display with 130% font.")
+    verify_compact_roles()
+    print("PASS: Android lifecycle, GIS, analytics, three viewport sizes and nine compact role layouts.")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Share, Text, View } from 'react-native';
+import { Share, Text, useWindowDimensions, View } from 'react-native';
 import { api, localDate, message, statuses, type Status } from './api';
 import { analyticsSchema, registryPageSchema, wearReportSchema, type AnalyticsData, type RegistryPage, type WearData } from './contracts';
 import { materials } from './geo-editor';
 import { ReportMap } from './map';
-import { Badge, Button, Choice, color, Loading, ui } from './ui';
+import { Badge, Button, Choice, color, Disclosure, Loading, ui } from './ui';
 
 const periods = [['', 'Всё время'], ['7', '7 дней'], ['30', '30 дней'], ['90', '90 дней']] as const;
 const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
@@ -16,19 +16,35 @@ function rubles(kopecks: string) {
 const percent = (part: number, total: number) => total ? `${formatNumber.format(100 * part / total)}%` : '—';
 
 function Metrics({ data }: { data: AnalyticsData }) {
+  const { width, fontScale } = useWindowDimensions();
+  const columns = width / fontScale >= 340;
+  const counts = [
+    { label: 'Заявки', value: String(data.reports), highlighted: true },
+    { label: 'Принято работ', value: String(data.closed) },
+    { label: 'Сдано в срок', value: percent(data.onTime, data.closed) },
+    { label: 'Активные просрочки', value: String(data.overdue), warning: data.overdue > 0 },
+  ];
   return <>
+    <Text accessibilityRole="header" style={ui.heading}>Обращения и сроки</Text>
+    <View style={{ gap: 8, flexDirection: columns ? 'row' : 'column', flexWrap: columns ? 'wrap' : 'nowrap' }}>
+      {counts.map(({ label, value, highlighted, warning }) => <View key={label} accessible accessibilityLabel={`${label} · ${value}`}
+        style={[ui.card, columns && { flexBasis: '47%', flexGrow: 1 }, highlighted && { backgroundColor: color.cream, borderColor: '#E8CBB8' }]}>
+        <Text style={[ui.title, { fontSize: 28 }, highlighted && ui.secondaryText, warning && { color: '#A12D24' }]}>{value}</Text>
+        <Text style={ui.muted}>{label}</Text>
+      </View>)}
+    </View>
     <View style={[ui.card, { backgroundColor: color.cream, borderColor: '#E8CBB8' }]}>
-      <Text accessibilityRole="header" style={ui.heading}>Обращения и сроки</Text>
-      <Text style={[ui.heading, ui.secondaryText]}>Заявки · {data.reports}</Text>
+      <Text accessibilityRole="header" style={ui.heading}>Подробности по срокам</Text>
+      <Text style={ui.body}>Выдано нарядов · {data.scheduled}</Text>
       <Text style={ui.body}>Среднее время до решения · {data.meanDecisionMinutes == null ? '—' : `${formatNumber.format(data.meanDecisionMinutes)} мин`}</Text>
-      <Text style={ui.body}>Наряды · {data.scheduled}. Принято работ · {data.closed}.</Text>
-      <Text style={ui.body}>Сдано в срок · {data.onTime} из {data.closed} ({percent(data.onTime, data.closed)})</Text>
-      <Text style={data.overdue ? ui.error : ui.muted}>Активные просрочки · {data.overdue}</Text>
+      <Text style={ui.body}>Сдано в срок · {data.onTime} из {data.closed}</Text>
     </View>
     <View style={ui.card}>
-      <Text style={ui.heading}>Смета по нарядам</Text>
-      <Text style={ui.body}>По выданным работам · {rubles(data.plannedKopecks)}</Text>
-      <Text style={ui.body}>По принятым работам · {rubles(data.acceptedKopecks)}</Text>
+      <Text accessibilityRole="header" style={ui.heading}>Смета по нарядам</Text>
+      <Text style={ui.muted}>По выданным работам</Text>
+      <Text style={ui.heading}>{rubles(data.plannedKopecks)}</Text>
+      <Text style={ui.muted}>По принятым работам</Text>
+      <Text style={ui.heading}>{rubles(data.acceptedKopecks)}</Text>
       <Text style={ui.muted}>Суммы по актуальным версиям нарядов.</Text>
     </View>
     <Text style={ui.heading}>Подрядчики</Text>
@@ -70,10 +86,12 @@ function Registry({ token, filter, revision }: { token: string; filter: string; 
   }
   return <>
     <Text style={ui.heading}>Реестр дефектов</Text>
-    <View style={ui.row}>
-      <Choice label="Все статусы" selected={!status} disabled={busy} onPress={() => setStatus('')} />
-      {Object.entries(statuses).map(([key, label]) => <Choice key={key} label={label} selected={status === key} disabled={busy} onPress={() => setStatus(key as Status)} />)}
-    </View>
+    <Disclosure label="Статус" summary={status ? statuses[status] : 'Все статусы'}>
+      <View style={ui.row}>
+        <Choice label="Все статусы" selected={!status} disabled={busy} onPress={() => setStatus('')} />
+        {Object.entries(statuses).map(([key, label]) => <Choice key={key} label={label} selected={status === key} disabled={busy} onPress={() => setStatus(key as Status)} />)}
+      </View>
+    </Disclosure>
     {displayed?.rows.map(row => <View key={row.id} style={ui.card}>
       <Text style={ui.eyebrow}>№ {row.id} · {localDate(row.createdAt)}</Text>
       <Text style={ui.heading}>{row.type.label}</Text>
@@ -129,12 +147,13 @@ export function Analytics({ token }: { token: string }) {
       <Choice label="Карта плотности" selected={section === 'heat'} onPress={() => setSection('heat')} />
       <Choice label="Износ знаков" selected={wearTab} onPress={() => setSection('wear')} />
     </View>
-    {!wearTab && <View style={ui.card}>
+    {!wearTab && <Disclosure label="Фильтры отчёта"
+      summary={`${options.find(item => item.id === district)?.name ?? 'Территория'} · ${periods.find(item => item[0] === period)?.[1]}`}>
       <Text style={ui.eyebrow}>Территория</Text>
       <View style={ui.row}>{options.map(item => <Choice key={item.id} label={item.name} selected={district === item.id} onPress={() => setDistrict(item.id)} />)}</View>
       <Text style={ui.eyebrow}>Период подачи</Text>
       <View style={ui.row}>{periods.map(([value, label]) => <Choice key={value} label={label} selected={value === period} onPress={() => setPeriod(value)} />)}</View>
-    </View>}
+    </Disclosure>}
     {data && section === 'summary' && <>
       <Metrics data={data} />
       <Button label="Поделиться отчётом" secondary disabled={busy} onPress={() => share(data)} />

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { api, localDate, message, roleLabels, type Catalog, type Session, type User } from './api';
 import { accountPageSchema, accountSchema, auditPageSchema, catalogSchema, defectTypeSchema } from './contracts';
-import { Button, Choice, Field, Loading, PageView, ui } from './ui';
+import { Button, Choice, color, Disclosure, Field, Loading, PageView, ui } from './ui';
 
 type Role = User['role'];
 type Account = User & { blockedAt: string | null };
@@ -54,9 +54,11 @@ function CatalogEditor({ token }: { token: string }) {
     && /^\d{1,2}$/.test(weight) && Number(weight) >= 1 && Number(weight) <= 20
     && /^\d{1,7}([.,]\d{1,2})?$/.test(rate) && Number(rate.replace(',', '.')) > 0 && Number(rate.replace(',', '.')) <= 1_000_000;
   return <View style={ui.card}>
-    <Text style={ui.heading}>Классификатор и расценки</Text>
+    <Text accessibilityRole="header" style={ui.heading}>Классификатор и расценки</Text>
     <Text style={ui.muted}>Изменения применяются к новым осмотрам и версиям нарядов. Сохранённые расчёты остаются в истории.</Text>
-    <View style={ui.row}>{items?.map(item => <Choice key={item.id} label={item.label} selected={id === item.id} disabled={busy} onPress={() => select(item)} />)}</View>
+    <Disclosure label="Выбрать категорию" summary={items?.find(item => item.id === id)?.label}>
+      <View style={ui.row}>{items?.map(item => <Choice key={item.id} label={item.label} selected={id === item.id} disabled={busy} onPress={() => select(item)} />)}</View>
+    </Disclosure>
     <Button label="Новая категория" secondary disabled={busy} onPress={() => select()} />
     <Field label="Код категории" value={id} onChangeText={setId} maxLength={60} autoCapitalize="none" editable={!busy} />
     <Field label="Название категории" value={label} onChangeText={setLabel} maxLength={80} editable={!busy} />
@@ -146,53 +148,66 @@ export function Administrator({ session }: { session: Session }) {
     finally { setBusy(false); }
   }
 
-  return <PageView>
+  return <PageView key={section}>
     <View style={ui.row}>
       <Choice label="Аккаунты" selected={section === 'accounts'} disabled={busy} onPress={() => setSection('accounts')} />
       <Choice label="Журнал действий" selected={section === 'audit'} disabled={busy} onPress={() => setSection('audit')} />
       <Choice label="Справочник" selected={section === 'catalog'} disabled={busy} onPress={() => setSection('catalog')} />
     </View>
     {section === 'accounts' ? <>
-      <Field label="Имя или email" value={search} onChangeText={setSearch} maxLength={100} />
-      <View style={ui.row}>
-        <Button label="Найти" disabled={busy} secondary onPress={() => { setQuery(search.trim()); setRevision(value => value + 1); }} />
-        <Button label={creating ? 'Закрыть создание' : 'Создать аккаунт'} disabled={busy} onPress={() => { setCreating(!creating); setPassword(''); }} />
-      </View>
-      {creating && <View style={ui.card}>
+      {creating ? <View style={[ui.card, { borderColor: color.accent }]}>
+        <Text accessibilityRole="header" style={ui.heading}>Новый аккаунт</Text>
         <Field label="Имя" value={name} maxLength={100} onChangeText={setName} />
-        <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
-        <Field label="Временный пароль" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+        <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"
+          autoComplete="off" importantForAutofill="no" />
+        <Field label="Временный пароль" value={password} onChangeText={setPassword} secureTextEntry autoComplete="off" importantForAutofill="no" />
         <Text style={ui.muted}>От 12 символов. Передайте пароль владельцу учётной записи по защищённому каналу.</Text>
+        <Text accessibilityRole="header" style={ui.heading}>Роль</Text>
         <View style={ui.row}>{(Object.keys(roleLabels) as Role[]).filter(value => value !== 'ADMIN').map(value =>
           <Choice key={value} label={roleLabels[value]} selected={role === value} onPress={() => setRole(value)} disabled={busy} />)}</View>
         <Button label="Сохранить аккаунт" disabled={busy || name.trim().length < 2 || !email.includes('@') || password.length < 12}
           onPress={() => void saveAccount()} />
-      </View>}
+        <Button label="Закрыть создание" secondary disabled={busy} onPress={() => { setCreating(false); setPassword(''); setError(''); }} />
+      </View> : <>
+      <Button label="Создать аккаунт" disabled={busy} onPress={() => { setCreating(true); setError(''); }} />
+      <Disclosure label="Поиск аккаунтов" summary={query || undefined}>
+        <Field label="Имя или email" value={search} onChangeText={setSearch} maxLength={100} />
+        <Button label="Найти" disabled={busy} secondary onPress={() => { setQuery(search.trim()); setRevision(value => value + 1); }} />
+      </Disclosure>
+      <Text accessibilityRole="header" style={ui.heading}>Учётные записи</Text>
       {!busy && !accounts.length && <Text style={ui.muted}>Аккаунты не найдены.</Text>}
       {accounts.map(account => <View key={account.id} style={ui.card}>
         <Text style={ui.heading}>{account.name}</Text>
         <Text style={ui.body}>{account.email}</Text>
-        <Text style={ui.muted}>{roleLabels[account.role]} · {account.blockedAt ? 'Заблокирован' : 'Активен'}</Text>
-        {account.role !== 'ADMIN' && <Button secondary disabled={busy} label={account.blockedAt ? 'Разблокировать' : 'Заблокировать'}
+        <View style={ui.row}>
+          <Text style={ui.muted}>{roleLabels[account.role]}</Text>
+          <View style={[ui.badge, { backgroundColor: account.blockedAt ? '#F9E8E3' : '#E6F1E9' }]}>
+            <Text style={[ui.badgeText, { color: account.blockedAt ? '#A12D24' : '#285A47' }]}>{account.blockedAt ? 'Заблокирован' : 'Активен'}</Text>
+          </View>
+        </View>
+        {account.role !== 'ADMIN' && target?.id !== account.id && <Button secondary disabled={busy} label={account.blockedAt ? 'Разблокировать' : 'Заблокировать'}
           onPress={() => { setTarget(account); setNote(''); }} />}
         {target?.id === account.id && <>
           <Field label="Основание" value={note} onChangeText={setNote} maxLength={300} multiline />
           <Button label="Подтвердить изменение" disabled={busy || note.trim().length < 3} onPress={() => Alert.alert('Изменить доступ?',
             account.name, [{ text: 'Отмена', style: 'cancel' }, { text: 'Подтвердить', onPress: () => void saveStatus(account) }])} />
+          <Button label="Отмена" secondary disabled={busy} onPress={() => { setTarget(undefined); setNote(''); }} />
         </>}
       </View>)}
+      </>}
     </> : section === 'audit' ? <>
+      <Text accessibilityRole="header" style={ui.heading}>Последние действия</Text>
       {!busy && !audit.length && <Text style={ui.muted}>Действий в журнале пока нет.</Text>}
       {audit.map(entry => <View key={entry.id} style={ui.card}>
-        <Text style={ui.eyebrow}>{localDate(entry.createdAt)} · {entry.actor.name}</Text>
         <Text style={ui.heading}>{actions[entry.action] ?? entry.action}</Text>
+        <Text style={ui.muted}>{localDate(entry.createdAt)} · {entry.actor.name}</Text>
         <Text style={ui.muted}>{entry.subject}</Text>
         {typeof entry.details.note === 'string' && <Text style={ui.body}>{entry.details.note}</Text>}
         {typeof entry.details.to === 'string' && <Text style={ui.body}>{entry.details.to}</Text>}
       </View>)}
     </> : <CatalogEditor token={session.token} />}
     {section !== 'catalog' && <>
-      {(section === 'accounts' ? after : before) && <Button label="Показать ещё" secondary disabled={busy} onPress={() => void more()} />}
+      {(section === 'accounts' ? !creating && after : before) && <Button label="Показать ещё" secondary disabled={busy} onPress={() => void more()} />}
       {busy && <Loading />}
       {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
     </>}

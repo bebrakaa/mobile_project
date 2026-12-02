@@ -4,7 +4,7 @@ import { api, message, type Point, type Session } from './api';
 import { geoFeatureSchema, geoPageSchema, inspectorsSchema, type GeoFeature, type WearFactors } from './contracts';
 import { layerLabels } from './inspection-map';
 import { ReportMap } from './map';
-import { Button, Choice, Field, Loading, PageView, ui } from './ui';
+import { Button, Choice, Disclosure, Field, Loading, PageView, RecordLink, ui } from './ui';
 
 const geometryNames = { ROAD: 'Участок дороги', ASSET: 'Дорожный объект', ZONE: 'Зона обслуживания' };
 const kinds = Object.keys(geometryNames) as GeoFeature['kind'][];
@@ -86,7 +86,8 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
   }
 
   return <View style={ui.card}>
-    <Text style={ui.heading}>{feature ? `Редактирование · Версия ${feature.version}` : 'Новый геообъект'}</Text>
+    <Text accessibilityRole="header" style={ui.heading}>{feature ? 'Редактирование объекта' : 'Новый геообъект'}</Text>
+    {feature && <Text style={ui.muted}>{geometryNames[kind]} · Версия {feature.version}</Text>}
     {!feature && <View style={ui.row}>{kinds.map(key => <Choice key={key} label={geometryNames[key]}
       selected={key === kind} disabled={busy} onPress={() => { setKind(key); setCoordinates(''); }} />)}</View>}
     <Field label="Название" value={name} onChangeText={setName} editable={!busy} maxLength={120} />
@@ -113,10 +114,11 @@ function FeatureForm({ feature, session, close, saved }: { feature?: GeoFeature;
         <Field label="Транспорт в сутки" value={wearTraffic} onChangeText={setWearTraffic} keyboardType="number-pad" maxLength={7} editable={!busy} />
       </>}
     </>}
-    <Field label="Координаты · долгота широта" value={coordinates} onChangeText={setCoordinates} editable={!busy} multiline maxLength={15_000} />
-    <Text style={ui.muted}>Для участка и зоны укажите вершины в порядке обхода, по одной на строку.</Text>
+    <Text accessibilityRole="header" style={ui.heading}>Геометрия на карте</Text>
+    <Text style={ui.muted}>{kind === 'ASSET' ? 'Выберите одну точку на карте или введите координаты вручную.' : 'Добавьте вершины по порядку. При ручном вводе укажите одну вершину на строку.'}</Text>
     <Button label={map ? 'Скрыть карту' : 'Добавить точки с карты'} secondary disabled={busy} onPress={() => setMap(!map)} />
     {map && <ReportMap initial={mapCenter} onPick={pick} />}
+    <Field label="Координаты · долгота широта" value={coordinates} onChangeText={setCoordinates} editable={!busy} multiline maxLength={15_000} />
     {busy && <Loading />}
     {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
     <Button label="Сохранить объект" disabled={busy || name.trim().length < 2 || category.trim().length < 2 || !coordinates.trim()
@@ -134,12 +136,14 @@ export function GeoEditor({ session, onLogout, onHelp }: { session: Session; onL
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
+  const [searchError, setSearchError] = useState('');
   const [viewport, setViewport] = useState('');
   const [viewCenter, setViewCenter] = useState<Point>();
 
   useEffect(() => {
     let active = true;
     setBusy(true);
+    setError('');
     void api(geoPageSchema, `/geo/features${viewport}`, session.token).then(result => {
       if (active) { setFeatures(result.features); setLimited(result.limited); }
     }).catch(failure => { if (active) setError(message(failure)); })
@@ -150,20 +154,21 @@ export function GeoEditor({ session, onLogout, onHelp }: { session: Session; onL
   function loadNear() {
     const match = coordinatePair.exec(search.trim());
     if (!match || Math.abs(Number(match[1])) > 180 || Math.abs(Number(match[2])) > 85) {
-      setError('Укажите долготу и широту центра области.'); return;
+      setSearchError('Укажите долготу и широту центра области.'); return;
     }
-    setError('');
+    setSearchError('');
     const [lon, lat] = [Number(match[1]), Number(match[2])];
     setViewCenter({ longitude: lon, latitude: lat });
     setViewport(`?west=${Math.max(-180, lon - .12)}&east=${Math.min(180, lon + .12)}&south=${Math.max(-85, lat - .1)}&north=${Math.min(85, lat + .1)}`);
   }
 
   const visible = features.filter(feature => feature.kind === filter);
-  return <PageView>
-    <View style={ui.hero}>
+  return <PageView key={editing ? 'editor' : 'registry'}>
+    {!editing && <View style={ui.hero}>
       <Text accessibilityRole="header" style={[ui.title, ui.onHero, { fontSize: 26 }]}>Пространственный справочник</Text>
       <Text style={[ui.muted, ui.onHero]}>{session.user.name} · ГИС-специалист</Text>
-    </View>
+      <Button label="Добавить объект" light onPress={() => { setNotice(''); setEditing('new'); }} />
+    </View>}
     {editing ? <FeatureForm feature={editing === 'new' ? undefined : editing} session={session} close={() => setEditing(undefined)} saved={feature => {
       setFeatures(items => [...items.filter(item => item.id !== feature.id), feature].sort((a, b) => a.name.localeCompare(b.name, 'ru')));
       setFilter(feature.kind);
@@ -171,18 +176,22 @@ export function GeoEditor({ session, onLogout, onHelp }: { session: Session; onL
       setEditing(undefined);
     }} /> : <>
       {!!notice && <Text accessibilityLiveRegion="polite" style={ui.body}>{notice}</Text>}
-      <Button label="Добавить объект" onPress={() => { setNotice(''); setEditing('new'); }} />
       <View style={ui.card}>
         <Text accessibilityRole="header" style={ui.heading}>Слои карты</Text>
         <View style={ui.row}>{kinds.map(key => <Choice key={key} label={layerLabels[key]} selected={key === filter} onPress={() => setFilter(key)} />)}</View>
-        <Field label="Центр области · долгота широта" value={search} onChangeText={setSearch} maxLength={60} />
-        <Button label="Найти объекты рядом" secondary onPress={loadNear} />
       </View>
       <ReportMap layers={visible} initial={viewCenter} />
+      <Disclosure label="Область поиска" summary={viewCenter ? `${viewCenter.longitude}, ${viewCenter.latitude}` : undefined}>
+        <Field label="Центр области · долгота широта" value={search} maxLength={60} error={searchError}
+          onChangeText={value => { setSearch(value); setSearchError(''); }} />
+        <Button label="Найти объекты рядом" secondary onPress={loadNear} />
+      </Disclosure>
       {busy && <Loading />}
       {limited && <Text style={ui.muted}>Показано 250 объектов. Укажите другую область для поиска.</Text>}
+      <Text accessibilityRole="header" style={ui.heading}>{layerLabels[filter]} в области</Text>
       {!busy && !visible.length && <Text style={ui.muted}>В этой области нет объектов выбранного типа.</Text>}
-      {visible.map(feature => <Button key={feature.id} label={`${feature.name} · ${feature.category}`} secondary onPress={() => { setNotice(''); setEditing(feature); }} />)}
+      {visible.map(feature => <RecordLink key={feature.id} title={feature.name} subtitle={feature.category}
+        onPress={() => { setNotice(''); setEditing(feature); }} />)}
     </>}
     {!!error && <Text style={ui.error} accessibilityRole="alert">{error}</Text>}
     <Button label="Справка" secondary onPress={onHelp} />
