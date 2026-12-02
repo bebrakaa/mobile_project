@@ -9,6 +9,7 @@ import { api, ApiError, message, type Catalog, type Point, type ReportDetail, ty
 import { ReportMap } from './map';
 import { selectPhoto } from './photo';
 import { deliverDraft } from './draft-delivery';
+import { formatAddressSuggestion } from './address-suggestion';
 import { Button, Choice, Field, Loading, PageView, ui } from './ui';
 
 type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
@@ -25,6 +26,9 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
   const [error, setError] = useState('');
   const [fields, setFields] = useState<string[]>([]);
   const [center, setCenter] = useState<Point | null>(null);
+  const [addressLookup, setAddressLookup] = useState<{ point: Point; value?: string }>();
+  const [lookingUp, setLookingUp] = useState(false);
+  const lookupInProgress = useRef(false);
   const submitting = useRef(false);
 
   function set<K extends keyof Draft>(field: K, value: Draft[K]) {
@@ -34,6 +38,30 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
   function setPoint(point: Point) {
     set('latitude', point.latitude.toFixed(6));
     set('longitude', point.longitude.toFixed(6));
+  }
+  async function suggestAddress(point: Point, permissionGranted = false) {
+    if (lookupInProgress.current) return;
+    lookupInProgress.current = true;
+    setLookingUp(true);
+    setAddressLookup(undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (!permissionGranted && !(await Location.requestForegroundPermissionsAsync()).granted) {
+        setAddressLookup({ point });
+        return;
+      }
+      const [address] = await Promise.race([
+        Location.reverseGeocodeAsync(point),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Address lookup timed out')), 8_000); }),
+      ]);
+      setAddressLookup({ point, value: formatAddressSuggestion(address) });
+    } catch {
+      setAddressLookup({ point });
+    } finally {
+      clearTimeout(timer);
+      lookupInProgress.current = false;
+      setLookingUp(false);
+    }
   }
   async function loadCatalog() {
     try { setCatalog(await api(catalogSchema, '/catalog', session.token)); }
@@ -62,6 +90,7 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
       const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       setPoint(coords);
       setCenter({ latitude: coords.latitude, longitude: coords.longitude });
+      void suggestAddress({ latitude: Number(coords.latitude.toFixed(6)), longitude: Number(coords.longitude.toFixed(6)) }, true);
     } catch (failure) { setError(message(failure)); }
     finally { setAuxBusy(false); }
   }
@@ -146,6 +175,9 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
 
   if (!ready) return <PageView><Loading /></PageView>;
   const locked = busy || auxBusy || draft.pending;
+  const point = { latitude: coordinate(draft.latitude), longitude: coordinate(draft.longitude) };
+  const validPoint = Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180;
+  const suggested = addressLookup?.point.latitude === point.latitude && addressLookup.point.longitude === point.longitude ? addressLookup : undefined;
   const errorFor = (field: string, hint: string) => fields.includes(field) ? hint : undefined;
   return <PageView>
     <Text style={ui.title}>Что случилось?</Text>
@@ -165,6 +197,12 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
     {!locked && <ReportMap initial={center} onPick={setPoint} />}
     <Field label="Широта" value={draft.latitude} editable={!locked} onChangeText={value => set('latitude', value)} error={errorFor('latitude', 'Укажите широту от −90 до 90.')} />
     <Field label="Долгота" value={draft.longitude} editable={!locked} onChangeText={value => set('longitude', value)} error={errorFor('longitude', 'Укажите долготу от −180 до 180.')} />
+    {validPoint && !draft.pending && <Button label={lookingUp ? 'Ищем адрес…' : 'Найти адрес по координатам'} secondary
+      disabled={Boolean(locked || lookingUp)} onPress={() => void suggestAddress(point)} />}
+    {suggested?.value ? <View style={ui.card}>
+      <Text style={ui.body}>{suggested.value}</Text>
+      <Button label="Подставить адрес" secondary disabled={Boolean(locked)} onPress={() => { set('address', suggested.value!); setAddressLookup(undefined); }} />
+    </View> : suggested && <Text style={ui.muted} accessibilityLiveRegion="polite">Адрес не найден. Введите адрес или ориентир вручную.</Text>}
     <Text style={ui.heading}>Фотография</Text>
     {draft.photo ? <Image source={{ uri: draft.photo }} style={{ width: '100%', height: 185, borderRadius: 10 }} accessibilityLabel="Фото дефекта" /> : null}
     <View style={ui.row}>

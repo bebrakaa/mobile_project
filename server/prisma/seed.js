@@ -10,6 +10,10 @@ try {
     { id: 'sign', label: 'Дорожный знак', weight: 3, rateKopecks: 290_000 },
     { id: 'signal', label: 'Светофор', weight: 4, rateKopecks: 370_000 },
     { id: 'other', label: 'Другой дефект', weight: 1, rateKopecks: 120_000 },
+    // ГОСТ Р 50597-2017, п. 5.2.4 и приложение А. Расценки учебные.
+    { id: 'pothole', label: 'Выбоина', weight: 2, rateKopecks: 145_000 },
+    { id: 'subsidence', label: 'Просадка покрытия', weight: 2, rateKopecks: 145_000 },
+    { id: 'rutting', label: 'Колея', weight: 2, rateKopecks: 145_000 },
   ];
   for (const type of types) {
     await db.defectType.upsert({ where: { id: type.id }, create: type, update: {} });
