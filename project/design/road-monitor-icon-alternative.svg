@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="title">
+  <title id="title">Дорожный монитор — монограмма из дорожной развязки</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#B85C35"/>
+      <stop offset="1" stop-color="#642614"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".12" cy=".1" r=".74">
+      <stop stop-color="#F1A073" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#F1A073" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mark" x1=".22" y1="0" x2=".77" y2="1">
+      <stop stop-color="#FFF5DD"/>
+      <stop offset="1" stop-color="#FFD29C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#background)"/>
+  <rect width="1024" height="1024" fill="url(#light)"/>
+  <path fill="url(#mark)" fill-rule="evenodd" d="
+    M248 622 H301
+    C330 586 345 534 358 474
+    L387 341
+    C407 247 466 200 556 200
+    H612
+    C634 200 649 212 655 235
+    L760 622 H776
+    C794 622 807 635 807 653
+    V765 C807 785 794 798 775 798
+    H735 C715 798 703 785 703 765
+    V720 H321 V765
+    C321 785 309 798 289 798
+    H249 C230 798 217 785 217 765
+    V653 C217 635 230 622 248 622 Z
+
+    M414 622 H647 L562 310 H553
+    C515 310 489 334 479 376
+    L453 493
+    C442 545 430 587 414 622 Z
+  "/>
+  <path fill="none" stroke="#9D4224" stroke-width="20" stroke-linecap="round" d="
+    M442 351 C447 336 452 324 459 313
+    M422 433 L431 391
+    M403 515 C406 503 409 490 412 476
+  "/>
+</svg>
