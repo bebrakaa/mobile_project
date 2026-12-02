@@ -25,6 +25,7 @@ import {
 } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { DOCS_BASE } from '../config';
+import { color } from '../src/ui';
 
 // ─── Адрес сайта: нормализуем (лишние пробелы и слэши в конце не страшны) ──
 const BASE = (DOCS_BASE || '').trim().replace(/\/+$/, '');
@@ -36,7 +37,7 @@ function isConfigured() {
   return /^https:\/\/[\w-]+\.github\.io\/[\w.-]+/i.test(BASE);
 }
 
-const ACCENT = '#F57C00'; // фирменный «дорожный оранжевый»
+const ACCENT = color.accent;
 const HOME = { title: 'Справка', url: `${BASE}/README.md` };
 
 export default function HelpScreen({ onClose }) {
@@ -233,19 +234,19 @@ const mdStyles = {
 };
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#FFFFFF' },
+  root: { flex: 1, backgroundColor: color.paper },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingTop: 48, paddingBottom: 10, paddingHorizontal: 12,
-    backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#EFECEA',
+    paddingVertical: 8, paddingHorizontal: 12,
+    backgroundColor: color.white, borderBottomWidth: 1, borderBottomColor: color.line,
   },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  backBtn: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   backIcon: { fontSize: 24, color: ACCENT, fontWeight: '600' },
   headerTitle: { fontSize: 17, fontWeight: '600', color: '#1D1B20', flex: 1, textAlign: 'center' },
   body: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { padding: 18, paddingBottom: 40 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  hint: { marginTop: 10, color: '#8A8580', fontSize: 14, textAlign: 'center' },
+  hint: { marginTop: 10, color: color.muted, fontSize: 14, textAlign: 'center' },
   errTitle: { fontSize: 16, fontWeight: '600', color: '#1D1B20' },
   retry: {
     marginTop: 16, backgroundColor: ACCENT, borderRadius: 24,

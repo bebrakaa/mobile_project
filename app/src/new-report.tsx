@@ -10,7 +10,7 @@ import { ReportMap } from './map';
 import { selectPhoto } from './photo';
 import { deliverDraft } from './draft-delivery';
 import { formatAddressSuggestion } from './address-suggestion';
-import { Button, Choice, Field, Loading, PageView, ui } from './ui';
+import { Button, Choice, color, Field, Loading, PageView, ui } from './ui';
 
 type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
 const emptyDraft = (): Draft => ({ requestKey: randomUUID(), description: '', address: '', typeId: '', districtId: '', latitude: '', longitude: '', photo: '' });
@@ -180,36 +180,46 @@ export function NewReport({ session, onCreated }: { session: Session; onCreated:
   const suggested = addressLookup?.point.latitude === point.latitude && addressLookup.point.longitude === point.longitude ? addressLookup : undefined;
   const errorFor = (field: string, hint: string) => fields.includes(field) ? hint : undefined;
   return <PageView>
-    <Text style={ui.title}>Что случилось?</Text>
-    <Text style={ui.muted}>Выберите категорию, укажите место и приложите фото дефекта. Черновик сохраняется на устройстве.</Text>
-    <View style={ui.row}>{catalog?.types.map(type => <Choice key={type.id} label={type.label} disabled={locked} selected={draft.typeId === type.id} onPress={() => set('typeId', type.id)} />)}</View>
-    {!catalog && <Button label="Загрузить категории" secondary onPress={() => void loadCatalog()} />}
-    {fields.includes('typeId') && <Text style={ui.error}>Выберите тип дефекта.</Text>}
-    <Field label="Описание" multiline maxLength={1500} value={draft.description} editable={!locked} onChangeText={value => set('description', value)}
-      error={errorFor('description', 'Добавьте хотя бы 10 символов.')} />
-    <Text style={ui.heading}>Где находится дефект?</Text>
-    <Field label="Адрес или ориентир" maxLength={250} value={draft.address} editable={!locked} onChangeText={value => set('address', value)}
-      error={errorFor('address', 'Укажите адрес или ориентир.')}/>
-    <Text style={ui.muted}>Район можно указать, если он известен.</Text>
-    <View style={ui.row}>{catalog?.districts.map(district => <Choice key={district.id} label={district.name} disabled={locked}
-      selected={draft.districtId === district.id} onPress={() => set('districtId', draft.districtId === district.id ? '' : district.id)} />)}</View>
-    <Button label="Определить моё местоположение" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void locate()} />
-    {!locked && <ReportMap initial={center} onPick={setPoint} />}
-    <Field label="Широта" value={draft.latitude} editable={!locked} onChangeText={value => set('latitude', value)} error={errorFor('latitude', 'Укажите широту от −90 до 90.')} />
-    <Field label="Долгота" value={draft.longitude} editable={!locked} onChangeText={value => set('longitude', value)} error={errorFor('longitude', 'Укажите долготу от −180 до 180.')} />
-    {validPoint && !draft.pending && <Button label={lookingUp ? 'Ищем адрес…' : 'Найти адрес по координатам'} secondary
-      disabled={Boolean(locked || lookingUp)} onPress={() => void suggestAddress(point)} />}
-    {suggested?.value ? <View style={ui.card}>
-      <Text style={ui.body}>{suggested.value}</Text>
-      <Button label="Подставить адрес" secondary disabled={Boolean(locked)} onPress={() => { set('address', suggested.value!); setAddressLookup(undefined); }} />
-    </View> : suggested && <Text style={ui.muted} accessibilityLiveRegion="polite">Адрес не найден. Введите адрес или ориентир вручную.</Text>}
-    <Text style={ui.heading}>Фотография</Text>
-    {draft.photo ? <Image source={{ uri: draft.photo }} style={{ width: '100%', height: 185, borderRadius: 10 }} accessibilityLabel="Фото дефекта" /> : null}
-    <View style={ui.row}>
-      <Button label="Снять фото" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(true)} />
-      <Button label="Из галереи" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(false)} />
+    <View style={[ui.card, { backgroundColor: color.tint, gap: 4 }]}>
+      <Text style={ui.eyebrow}>{draft.pending ? 'Ожидает отправки' : 'Черновик'}</Text>
+      <Text style={ui.muted}>Заявка сохраняется на устройстве до отправки.</Text>
     </View>
-    {fields.includes('photo') && <Text style={ui.error}>Приложите фото дефекта.</Text>}
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.heading}>Что случилось?</Text>
+      <View style={ui.row}>{catalog?.types.map(type => <Choice key={type.id} label={type.label} disabled={locked} selected={draft.typeId === type.id} onPress={() => set('typeId', type.id)} />)}</View>
+      {!catalog && <Button label="Загрузить категории" secondary onPress={() => void loadCatalog()} />}
+      {fields.includes('typeId') && <Text style={ui.error}>Выберите тип дефекта.</Text>}
+      <Field label="Описание" multiline maxLength={1500} value={draft.description} editable={!locked} onChangeText={value => set('description', value)}
+        error={errorFor('description', 'Добавьте хотя бы 10 символов.')} />
+    </View>
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.heading}>Где находится дефект?</Text>
+      <Field label="Адрес или ориентир" maxLength={250} value={draft.address} editable={!locked} onChangeText={value => set('address', value)}
+        error={errorFor('address', 'Укажите адрес или ориентир.')}/>
+      <Text style={ui.muted}>Район можно указать, если он известен.</Text>
+      <View style={ui.row}>{catalog?.districts.map(district => <Choice key={district.id} label={district.name} disabled={locked}
+        selected={draft.districtId === district.id} onPress={() => set('districtId', draft.districtId === district.id ? '' : district.id)} />)}</View>
+      <Button label="Определить моё местоположение" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void locate()} />
+      {!locked && <ReportMap initial={center} onPick={setPoint} />}
+      <Field label="Широта" value={draft.latitude} editable={!locked} onChangeText={value => set('latitude', value)} error={errorFor('latitude', 'Укажите широту от −90 до 90.')} />
+      <Field label="Долгота" value={draft.longitude} editable={!locked} onChangeText={value => set('longitude', value)} error={errorFor('longitude', 'Укажите долготу от −180 до 180.')} />
+      {validPoint && !draft.pending && <Button label={lookingUp ? 'Ищем адрес…' : 'Найти адрес по координатам'} secondary
+        disabled={Boolean(locked || lookingUp)} onPress={() => void suggestAddress(point)} />}
+      {suggested?.value ? <View style={ui.card}>
+        <Text style={ui.body}>{suggested.value}</Text>
+        <Button label="Подставить адрес" secondary disabled={Boolean(locked)} onPress={() => { set('address', suggested.value!); setAddressLookup(undefined); }} />
+      </View> : suggested && <Text style={ui.muted} accessibilityLiveRegion="polite">Адрес не найден. Введите адрес или ориентир вручную.</Text>}
+    </View>
+    <View style={ui.card}>
+      <Text accessibilityRole="header" style={ui.heading}>Фотография</Text>
+      {!draft.photo && <Text style={ui.muted}>Снимите дефект так, чтобы было видно его состояние и место.</Text>}
+      {draft.photo ? <Image source={{ uri: draft.photo }} style={{ width: '100%', height: 185, borderRadius: 10 }} accessibilityLabel="Фото дефекта" /> : null}
+      <View style={ui.row}>
+        <Button label="Снять фото" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(true)} />
+        <Button label="Из галереи" secondary disabled={Boolean(locked || auxBusy)} onPress={() => void addPhoto(false)} />
+      </View>
+      {fields.includes('photo') && <Text style={ui.error}>Приложите фото дефекта.</Text>}
+    </View>
     {draft.pending && <Text style={ui.muted}>Если отправка прервалась, повторите её. При сохранённой заявке откроется её карточка.</Text>}
     {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
     <Button label={busy ? 'Отправка…' : draft.pending ? 'Повторить отправку' : 'Отправить заявку'} disabled={busy || auxBusy} onPress={() => void submit()} />

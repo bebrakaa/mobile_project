@@ -7,7 +7,7 @@ import { Assignment, shareInspection } from './assignment';
 import { InspectorActions } from './inspector-actions';
 import { InspectionForm, ModerationActions } from './field-actions';
 import { ContractorActions, WorkOrderEditor, WorkOrderHistory } from './work-order';
-import { Badge, Button, Loading, PageView, ui } from './ui';
+import { Badge, Button, color, Loading, PageView, ui } from './ui';
 
 const deadlineLabels = { ON_TIME: 'По графику', DUE_SOON: 'До срока меньше суток', OVERDUE: 'Просрочена', DONE: 'В срок', LATE: 'Выполнена с опозданием' };
 
@@ -57,13 +57,16 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
 
   return <PageView>
     {report && report.id === id && <>
-      <Text style={ui.title}>{report.type.label}</Text>
-      <Badge status={report.status} />
-      <View style={ui.card}>
-        <Text style={ui.heading}>{report.address}</Text>
+      <View style={[ui.card, { backgroundColor: color.cream, borderColor: '#E8CBB8' }]}>
+        <Badge status={report.status} />
+        <Text accessibilityRole="header" style={ui.title}>{report.type.label}</Text>
+        <Text style={ui.body}>{report.address}</Text>
         <Text style={ui.muted}>{report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</Text>
-        <Text style={ui.body}>{report.description}</Text>
         {report.inspector && <Text style={ui.muted}>Инспектор · {report.inspector.name}</Text>}
+      </View>
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.heading}>Описание</Text>
+        <Text style={ui.body}>{report.description}</Text>
       </View>
       {(report.road || report.asset || report.zone) && <View style={ui.card}>
         <Text style={ui.heading}>Привязка к дороге</Text>
@@ -115,13 +118,16 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
       </View>}
       {report.status === 'COMPLETED' && <ReportRating reportId={id} token={session.token} rating={report.rating}
         canRate={session.user.role === 'RESIDENT'} onSaved={rating => setReport(old => old && { ...old, rating })} />}
-      <Text style={ui.heading}>История заявки</Text>
-      {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`} style={ui.card}>
-        <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>
-        <Text style={ui.body}>{statuses[entry.status]}</Text>
-        {entry.actor && <Text style={ui.muted}>{entry.actor.name}</Text>}
-        {entry.note && <Text style={ui.muted}>{entry.note}</Text>}
-      </View>)}
+      <View style={ui.card}>
+        <Text accessibilityRole="header" style={ui.heading}>История заявки</Text>
+        {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`}
+          style={{ borderLeftWidth: 2, borderLeftColor: color.line, paddingLeft: 13, paddingVertical: 5, gap: 4 }}>
+          <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>
+          <Text style={[ui.body, { fontWeight: '600' }]}>{statuses[entry.status]}</Text>
+          {entry.actor && <Text style={ui.muted}>{entry.actor.name}</Text>}
+          {entry.note && <Text style={ui.muted}>{entry.note}</Text>}
+        </View>)}
+      </View>
     </>}
     {loading && <Loading />}
     {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
