@@ -123,7 +123,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
   tabs.push(['profile', 'Профиль']);
   const wrapTabs = tabs.length === 4 && width < 292 * fontScale;
   return <View style={ui.page}>
-    <PageView aboveTabs>
+    <PageView key={section} aboveTabs>
       {section === 'list' && <>
         <View style={resident ? ui.hero : undefined}>
           <Text accessibilityRole="header" style={[ui.title, resident && ui.onHero]}>{contractor ? 'Мои наряды' : resident ? 'Мои заявки' : role === 'MODERATOR' ? 'Очередь модерации' : 'Очередь заявок'}</Text>

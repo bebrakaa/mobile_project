@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { type MapReport, type Point } from './api';
 import type { GeoFeature, HeatCell, InspectionRoute } from './contracts';
@@ -24,12 +24,13 @@ export function ReportMap({ initial, reports, onPick, onOpen, layers, route, loc
   layers?: GeoFeature[]; route?: InspectionRoute; location?: Point; heat?: HeatCell[];
 }) {
   const [failed, setFailed] = useState(false);
+  const { height } = useWindowDimensions();
   const picking = Boolean(onPick);
   const source = useMemo(() => ({
     html: mapHtml(initial ?? location ?? route?.start ?? reports?.[0] ?? heat?.[0] ?? city, reports ?? [], picking, picking ? initial ?? null : null, layers ?? [], heat ?? [], route, location),
     baseUrl: 'https://bebrakaa.github.io/mobile_project/',
   }), [initial, reports, picking, layers, route, location, heat]);
-  return <View style={[ui.card, { padding: 0, overflow: 'hidden', height: picking ? 230 : 370 }]}>
+  return <View style={[ui.card, { padding: 0, overflow: 'hidden', height: picking ? 230 : Math.max(240, Math.min(370, height * .47)) }]}>
     {failed ? <View style={{ padding: 12, gap: 12 }}>
       <Text style={ui.muted}>Карта недоступна. Проверьте подключение.</Text>
       <Button label="Повторить загрузку карты" secondary onPress={() => setFailed(false)} />

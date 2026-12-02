@@ -67,11 +67,38 @@ export function Choice({ label, selected, disabled, onPress }: {
   return <Pressable accessibilityRole="button" accessibilityState={{ selected, disabled }} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [
       ui.secondary,
-      { paddingHorizontal: 13, paddingVertical: 8, borderRadius: 12, minHeight: 44, borderWidth: 1, flexShrink: 1, justifyContent: 'center' },
+      { paddingHorizontal: 13, paddingVertical: 8, borderRadius: 12, minHeight: 48, borderWidth: 1, flexShrink: 1, justifyContent: 'center' },
       selected && { borderColor: color.accent, backgroundColor: color.tint },
       pressed && ui.pressed, disabled && ui.disabled,
     ]}>
     <Text style={{ color: selected ? color.accent : color.ink, fontWeight: selected ? '700' : '500', fontSize: 14 }}>{label}</Text>
+  </Pressable>;
+}
+
+export function Disclosure({ label, summary, children }: { label: string; summary?: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return <View style={ui.card}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+      onPress={() => setExpanded(value => !value)}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }, pressed && ui.pressed]}>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={ui.heading}>{label}</Text>
+        {!!summary && <Text style={ui.muted}>{summary}</Text>}
+      </View>
+      <Text style={ui.eyebrow} importantForAccessibility="no">{expanded ? '−' : '+'}</Text>
+    </Pressable>
+    {expanded && children}
+  </View>;
+}
+
+export function RecordLink({ title, subtitle, onPress }: { title: string; subtitle: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress}
+    style={({ pressed }) => [ui.card, { flexDirection: 'row', alignItems: 'center' }, pressed && ui.pressed]}>
+    <View style={{ flex: 1, gap: 4 }}>
+      <Text style={ui.heading}>{title}</Text>
+      <Text style={ui.muted}>{subtitle}</Text>
+    </View>
+    <Text style={ui.eyebrow} importantForAccessibility="no">›</Text>
   </Pressable>;
 }
 
