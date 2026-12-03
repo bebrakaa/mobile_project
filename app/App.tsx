@@ -13,12 +13,13 @@ import { Dashboard } from './src/dashboard';
 import { ReportDetailScreen } from './src/reports';
 import { NewReport, removeResidentDraft } from './src/new-report';
 import { DeleteAccount } from './src/delete-account';
+import { MapComplaintQueue } from './src/map-complaints';
 import { GeoEditor } from './src/geo-editor';
 import { Administrator } from './src/administrator';
 import { disablePush, forgetPushDevice, pushAvailable } from './src/push';
 import { Button, Choice, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
-type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined; DeleteAccount: undefined };
+type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined; DeleteAccount: undefined; MapComplaints: undefined };
 const Stack = createNativeStackNavigator<Routes>();
 const tokenKey = 'road-monitor-session';
 const lastEmailKey = 'road-monitor-last-email';
@@ -170,8 +171,13 @@ function RoadMonitor() {
         {({ navigation }) => session.user.role === 'GIS' ? <GeoEditor session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')} /> :
           <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
           onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })}
-          onAdmin={() => navigation.navigate('Admin')} onDeleteAccount={() => navigation.navigate('DeleteAccount')} />}
+          onAdmin={() => navigation.navigate('Admin')} onDeleteAccount={() => navigation.navigate('DeleteAccount')}
+          onMapComplaints={() => navigation.navigate('MapComplaints')} />}
       </Stack.Screen>
+      {(session.user.role === 'MODERATOR' || session.user.role === 'ADMIN') &&
+        <Stack.Screen name="MapComplaints" options={{ title: 'Жалобы на карте' }}>
+          {() => <MapComplaintQueue token={session.token} />}
+        </Stack.Screen>}
       {canDeleteAccount && <Stack.Screen name="DeleteAccount" options={{ title: 'Удаление аккаунта' }}>
         {({ navigation }) => <DeleteAccount session={session} onCancel={() => navigation.goBack()} onDeleted={async () => {
           await Promise.allSettled([

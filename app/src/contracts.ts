@@ -73,7 +73,17 @@ export const geoPageSchema = z.object({ features: z.array(geoFeatureSchema), lim
 const point = z.object({ latitude: z.number(), longitude: z.number() });
 export const inspectionRouteSchema = z.object({ start: point, points: z.array(point.extend({ id, address: z.string(), legMeters: count })), limited: z.boolean() });
 const voteSchema = z.object({ votes: count, voted: z.boolean() });
-export const publicMapSchema = z.object({ points: z.array(mapReport.extend(voteSchema.shape)), limited: z.boolean() });
+const complaintStatus = z.enum(['PENDING', 'KEPT', 'HIDDEN']);
+export const mapComplaintSchema = z.object({ status: complaintStatus });
+export const mapComplaintReason = z.enum(['WRONG_LOCATION', 'PERSONAL_DATA', 'ABUSE', 'OTHER']);
+export type MapComplaintReason = z.infer<typeof mapComplaintReason>;
+export const mapComplaintQueueSchema = z.array(z.object({
+  id, defectId: id, reason: mapComplaintReason, note: z.string().nullable(), createdAt: date,
+  defect: point.extend({ isPublic: z.boolean(), type: z.object({ label: z.string() }) }),
+}));
+export const publicMapSchema = z.object({ points: z.array(mapReport.extend({
+  ...voteSchema.shape, complaintStatus: complaintStatus.optional(),
+})), limited: z.boolean() });
 export const publicVoteSchema = voteSchema;
 export const analyticsSchema = z.object({
   reports: count, meanDecisionMinutes: z.number().nullable(), scheduled: count, closed: count, onTime: count, overdue: count,

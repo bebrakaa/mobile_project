@@ -12,6 +12,7 @@ const actions: Record<string, string> = {
   ORDER_ISSUED: 'Выдан наряд', GEOMETRY_CREATED: 'Создан геообъект', GEOMETRY_UPDATED: 'Обновлён геообъект',
   ORDER_ACCEPTED: 'Принят наряд', PROTOCOL_SUBMITTED: 'Сдан протокол',
   CATALOG_SAVED: 'Обновлён справочник',
+  MAP_COMPLAINT_RESOLVED: 'Рассмотрена жалоба на карте',
 };
 
 function CatalogEditor({ token }: { token: string }) {

@@ -106,6 +106,52 @@ async function submit({ request, resident, input }: Awaited<ReturnType<typeof se
   return response.json();
 }
 
+test('Жалобы на карте: подача, повтор, права и решение модератора', async t => {
+  const ctx = await setup(t);
+  const { db, request, resident, other, inspector, moderate, staffSession } = ctx;
+  const moderator = await staffSession('MODERATOR');
+  const administrator = await staffSession('ADMIN');
+  const driver = await staffSession('ROAD_USER');
+  const report = await submit(ctx);
+  const complaintUrl = `/public/reports/${report.id}/complaints`;
+  const claim = { reason: 'WRONG_LOCATION', note: 'Проверьте положение точки.' };
+  assert.equal((await request(complaintUrl, 'POST', resident, claim)).status, 404);
+  assert.equal((await moderate(report.id, report.version, moderator, { publish: true })).status, 200);
+  assert.equal((await request(complaintUrl, 'POST', inspector, claim)).status, 403);
+  assert.equal((await request(complaintUrl, 'POST', driver, { reason: 'invalid' })).status, 400);
+  const repeated = await Promise.all([request(complaintUrl, 'POST', driver, claim), request(complaintUrl, 'POST', driver, claim)]);
+  for (const response of repeated) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: 'PENDING' });
+  }
+  assert.equal(await db.mapComplaint.count({ where: { defectId: report.id } }), 1);
+  assert.equal((await request('/map-complaints', 'GET', driver)).status, 403);
+  const [entry] = await (await request('/map-complaints', 'GET', moderator)).json();
+  assert.equal(entry.defectId, report.id);
+  assert.equal(entry.note, claim.note);
+  assert.equal(entry.reporterId, undefined);
+  const decisionUrl = `/map-complaints/${entry.id}`;
+  assert.equal((await request(decisionUrl, 'PATCH', inspector, { action: 'HIDE', decision: 'Ошибка' })).status, 403);
+  assert.equal((await request(decisionUrl, 'PATCH', moderator, { action: 'KEEP', decision: ' ' })).status, 400);
+  assert.equal((await request(decisionUrl, 'PATCH', moderator, { action: 'KEEP', decision: 'Координаты подтверждены' })).status, 204);
+  const kept = await (await request('/public/map', 'GET', driver)).json();
+  assert.equal(kept.points.find((point: { id: number }) => point.id === report.id).complaintStatus, 'KEPT');
+  assert.equal((await request(decisionUrl, 'PATCH', moderator, { action: 'HIDE', decision: 'Повтор' })).status, 409);
+
+  for (const token of [resident, other]) {
+    assert.equal((await request(complaintUrl, 'POST', token, { reason: 'PERSONAL_DATA' })).status, 200);
+  }
+  const queue = await (await request('/map-complaints', 'GET', administrator)).json();
+  assert.equal(queue.length, 2);
+  assert.equal((await request(`/map-complaints/${queue[0].id}`, 'PATCH', administrator,
+    { action: 'HIDE', decision: 'Подтверждено нарушение правил публикации' })).status, 204);
+  assert.equal(await db.mapComplaint.count({ where: { defectId: report.id, status: 'HIDDEN' } }), 2);
+  const hidden = await (await request('/public/map', 'GET', driver)).json();
+  assert.equal(hidden.points.some((point: { id: number }) => point.id === report.id), false);
+  assert.equal((await request(`/reports/${report.id}`, 'GET', resident)).status, 200);
+  assert.equal(await db.auditEntry.count({ where: { subject: `report:${report.id}`, action: 'MAP_COMPLAINT_RESOLVED' } }), 2);
+});
+
 test('Удаление аккаунта: подтверждение паролем, отзыв сеансов и удаление связанных данных', async t => {
   const ctx = await setup(t);
   const { db, request, resident, other, inspector, password, emails, staffSession, moderate } = ctx;

@@ -14,6 +14,7 @@ import { createAdministration } from './administration.ts';
 import { appendAudit } from './audit.ts';
 import { createPublicMap } from './public-map.ts';
 import { createAnalytics } from './analytics.ts';
+import { createMapComplaintModeration } from './map-complaints.ts';
 
 const publicUser = { id: true, email: true, name: true, role: true } as const;
 const idInput = z.coerce.number().int().positive().max(2_147_483_647);
@@ -100,6 +101,7 @@ export function createApi(db: PrismaClient, secret: string) {
   api.use('/admin', createAdministration(db));
   api.use('/public', createPublicMap(db));
   api.use('/analytics', createAnalytics(db));
+  api.use('/map-complaints', express.json({ limit: '4kb' }), createMapComplaintModeration(db));
   api.post('/logout', async (_req, res) => {
     await db.authSession.deleteMany({ where: { id: res.locals.sessionId, userId: res.locals.user.id } });
     res.sendStatus(204);
