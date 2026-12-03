@@ -29,9 +29,10 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
 
 type Section = 'list' | 'map' | 'updates' | 'profile' | 'analytics';
 const tabSymbols: Record<Section, string> = { list: '≡', map: '⌖', updates: '◷', profile: '●', analytics: '▥' };
-export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin, onDeleteAccount }: {
+export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin, onDeleteAccount, onMapComplaints }: {
   session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>; onAdmin: () => void;
   onDeleteAccount: () => void;
+  onMapComplaints: () => void;
 }) {
   const role = session.user.role;
   const { width, fontScale } = useWindowDimensions();
@@ -188,6 +189,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
         {pushAvailable && (resident || inspector || contractor) && <PushSettings session={session} />}
         {role === 'ADMIN' && <Button label="Аккаунты и журнал" onPress={onAdmin} />}
+        {(role === 'MODERATOR' || role === 'ADMIN') && <Button label="Жалобы на карте" secondary onPress={onMapComplaints} />}
         <Button label="Справка" secondary onPress={onHelp} />
         <PrivacyLink />
         <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />

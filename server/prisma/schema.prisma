@@ -57,6 +57,7 @@ model User {
   sessions     AuthSession[]
   audit        AuditEntry[]
   votes        PublicVote[]
+  mapComplaints MapComplaint[]
 }
 
 model DefectType {
@@ -114,6 +115,7 @@ model Defect {
   zoneId         String?
   zone           GeoFeature? @relation("reportZone", fields: [zoneId], references: [id])
   votes          PublicVote[]
+  mapComplaints  MapComplaint[]
 
   @@unique([authorId, requestKey])
   @@index([status, id])
@@ -326,4 +328,35 @@ model PublicVote {
 
   @@id([defectId, userId])
   @@index([userId])
+}
+
+enum MapComplaintReason {
+  WRONG_LOCATION
+  PERSONAL_DATA
+  ABUSE
+  OTHER
+}
+
+enum MapComplaintStatus {
+  PENDING
+  KEPT
+  HIDDEN
+}
+
+model MapComplaint {
+  id           Int                @id @default(autoincrement())
+  defectId     Int
+  defect       Defect             @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  reporterId   String
+  reporter     User               @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reason       MapComplaintReason
+  note         String?
+  status       MapComplaintStatus @default(PENDING)
+  decision     String?
+  createdAt    DateTime           @default(now())
+  resolvedAt   DateTime?
+
+  @@unique([defectId, reporterId])
+  @@index([status, id])
+  @@index([reporterId])
 }

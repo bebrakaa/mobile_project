@@ -1,7 +1,8 @@
-import { Router } from 'express';
+import { Router, json } from 'express';
 import { Prisma, type PrismaClient, type Status } from '@prisma/client';
 import { z } from 'zod';
 import { HttpError, type Viewer } from './reports.ts';
+import { fileMapComplaint } from './map-complaints.ts';
 
 const available = { isPublic: true, status: { notIn: ['PENDING', 'REJECTED'] } } satisfies Prisma.DefectWhereInput;
 
@@ -16,11 +17,17 @@ export function createPublicMap(db: PrismaClient) {
     const user: Viewer = res.locals.user;
     const rows = await db.defect.findMany({ where: available, take: 201, orderBy: { id: 'desc' },
       select: { id: true, latitude: true, longitude: true, status: true, type: { select: { label: true } },
-        votes: { where: { userId: user.id }, select: { userId: true } }, _count: { select: { votes: true } } },
+        votes: { where: { userId: user.id }, select: { userId: true } }, _count: { select: { votes: true } },
+        mapComplaints: { where: { reporterId: user.id }, select: { status: true } } },
     });
-    res.json({ points: rows.slice(0, 200).map(({ votes, _count, latitude, longitude, ...row }) => ({ ...row,
+    res.json({ points: rows.slice(0, 200).map(({ votes, mapComplaints, _count, latitude, longitude, ...row }) => ({ ...row,
       latitude: Number(latitude.toFixed(4)), longitude: Number(longitude.toFixed(4)), votes: _count.votes, voted: votes.length === 1,
+      complaintStatus: mapComplaints[0]?.status,
     })), limited: rows.length > 200 });
+  });
+  router.post('/reports/:id/complaints', json({ limit: '4kb' }), async (req, res) => {
+    const user: Viewer = res.locals.user;
+    res.json(await fileMapComplaint(db, user.id, req.params.id, req.body));
   });
   router.post('/reports/:id/vote', async (req, res) => {
     const user: Viewer = res.locals.user;
