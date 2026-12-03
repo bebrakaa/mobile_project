@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import { createApi } from '../src/api.ts';
 import { enqueueOverdue } from '../src/push-events.ts';
 import { deliverPush, expoTransport } from '../src/push-worker.ts';
+import { cleanDemoData, readRetention } from '../src/retention.ts';
 
 async function setup(t: TestContext) {
   const url = process.env.TEST_DATABASE_URL;
@@ -105,6 +106,45 @@ async function submit({ request, resident, input }: Awaited<ReturnType<typeof se
   assert.equal(response.status, 201);
   return response.json();
 }
+
+test('Хранение: просроченные токены и очистка изолированного стенда после защиты', async t => {
+  const ctx = await setup(t);
+  const { db, emails } = ctx;
+  const report = await submit(ctx);
+  const account = await db.user.findUniqueOrThrow({ where: { email: emails[0] } });
+  const options = { ROAD_MONITOR_DEMO_RETENTION: '1', ROAD_MONITOR_DEFENSE_DATE: '2026-12-03' };
+  const { closesAt } = readRetention(options);
+  assert.equal(closesAt, Date.parse('2027-01-02T21:00:00Z'));
+  assert.equal(readRetention({}).enabled, false);
+  assert.equal(readRetention({ ROAD_MONITOR_DEMO_RETENTION: '1' }).closesAt, undefined);
+  assert.throws(() => readRetention({ ROAD_MONITOR_DEFENSE_DATE: '2026-12-03' }));
+  assert.throws(() => readRetention({ ...options, ROAD_MONITOR_DEFENSE_DATE: '2026-02-30' }));
+
+  const rollback = new Error('Restore test fixtures after retention assertions.');
+  await assert.rejects(db.$transaction(async tx => {
+    const now = closesAt - 1;
+    const cut = now - 29 * 86_400_000;
+    await tx.pushDevice.createMany({ data: [
+      { token: 'retention-expired', userId: account.id, revokedAt: new Date(cut) },
+      { token: 'retention-recent', userId: account.id, revokedAt: new Date(cut + 1) },
+      { token: 'retention-active', userId: account.id },
+    ] });
+    await cleanDemoData(tx, closesAt, now);
+    assert.deepEqual((await tx.pushDevice.findMany({ where: { userId: account.id }, orderBy: { token: 'asc' } }))
+      .map(device => device.token), ['retention-active', 'retention-recent']);
+    assert.equal(await tx.defect.count({ where: { id: report.id } }), 1);
+    await cleanDemoData(tx, closesAt, closesAt);
+    await cleanDemoData(tx, closesAt, closesAt);
+    assert.equal(await tx.user.count(), 0);
+    assert.equal(await tx.defect.count(), 0);
+    assert.equal(await tx.defectPhoto.count(), 0);
+    assert.equal(await tx.authSession.count(), 0);
+    assert.equal(await tx.mapComplaint.count(), 0);
+    assert.equal(await tx.pushDevice.count(), 0);
+    assert.equal(await tx.defectType.count({ where: { id: ctx.input.typeId } }), 1);
+    throw rollback;
+  }), error => error === rollback);
+});
 
 test('Жалобы на карте: подача, повтор, права и решение модератора', async t => {
   const ctx = await setup(t);

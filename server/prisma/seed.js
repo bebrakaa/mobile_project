@@ -1,6 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { readRetention } from '../src/retention.ts';
 
+const { closesAt } = readRetention(process.env);
+if (closesAt !== undefined && Date.now() >= closesAt) {
+  console.log('Учебный стенд закрыт. Начальные данные не создаются.');
+  process.exit(0);
+}
 const db = new PrismaClient();
 
 try {

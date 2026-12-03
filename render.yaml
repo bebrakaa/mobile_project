@@ -21,3 +21,5 @@ services:
         value: '1'
       - key: PUSH_ENABLED
         value: '0'
+      - key: ROAD_MONITOR_DEMO_RETENTION
+        value: '1'

@@ -21,7 +21,9 @@ const idInput = z.coerce.number().int().positive().max(2_147_483_647);
 const listInput = z.object({ before: idInput.optional(), status: status.optional(), scope: z.enum(['mine', 'overdue']).optional() });
 const missingUserHash = bcrypt.hashSync('background-password-check', 12);
 
-export function createApi(db: PrismaClient, secret: string) {
+export function createApi(db: PrismaClient, secret: string, retention?: {
+  enabled: boolean; isClosed(): boolean; runIfDue(): Promise<void> | undefined;
+}) {
   if (Buffer.byteLength(secret) < 32) throw new Error('JWT_SECRET должен содержать не менее 32 байт.');
   const app = express();
   app.disable('x-powered-by');
@@ -30,11 +32,20 @@ export function createApi(db: PrismaClient, secret: string) {
   app.get('/health', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
+      await retention?.runIfDue();
       await db.$queryRaw`SELECT 1`;
+      if (retention?.enabled) res.set('X-Road-Monitor-Retention', retention.isClosed() ? 'closed' : 'enabled');
       res.json({ status: 'ok' });
     } catch {
       res.status(503).json({ status: 'unavailable' });
     }
+  });
+  app.use('/api', (_req, res, next) => {
+    if (retention?.isClosed()) {
+      res.status(410).json({ message: 'Работа учебного стенда завершена.' });
+      return;
+    }
+    next();
   });
 
   const api = express.Router();
