@@ -1,0 +1,21 @@
+name: Demo data retention
+
+on:
+  schedule:
+    # Wake the free service shortly before midnight in Moscow.
+    - cron: '53 20 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the hosted retention worker
+        run: |
+          headers=$(mktemp)
+          curl --fail --silent --show-error --max-time 90 --retry 2 --retry-delay 5 \
+            --dump-header "$headers" https://road-monitor-api.onrender.com/health | jq -e '.status == "ok"'
+          tr -d '\r' < "$headers" | grep -Ei '^x-road-monitor-retention: (enabled|closed)$'
