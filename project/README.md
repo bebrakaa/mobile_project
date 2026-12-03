@@ -49,4 +49,4 @@
 
 [Сверка с заданием](./requirements.md) · [Диаграммы](./architecture.md) · [Пояснительная записка](./report.md) · [Результаты и сценарии испытаний](./testing.md) · [Материалы публикации в RuStore](./rustore.md)
 
-Текущее техническое состояние и границы подтверждения: [readiness.md](./readiness.md). Воспроизводимый показ и учебные исходные данные: [demo.md](./demo.md). Последняя подписанная сборка: [1.0.3](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.3). После замены карты требуется [ручная проверка](./map-manual-check.md).
+Техническое состояние и результаты приёмки описаны в [readiness.md](./readiness.md). Сценарий показа и демонстрационные данные собраны в [demo.md](./demo.md). Последняя подписанная сборка — [1.0.4](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.4).
