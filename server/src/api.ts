@@ -126,6 +126,35 @@ export function createApi(db: PrismaClient, secret: string) {
   }
 
   api.get('/me', (_req, res) => res.json(res.locals.user));
+  api.delete('/me', authLimit, express.json({ limit: '1kb' }), async (req, res) => {
+    const user: Viewer = res.locals.user;
+    if (user.role !== 'RESIDENT' && user.role !== 'ROAD_USER') {
+      throw new HttpError(403, 'Доступ к служебной учётной записи управляется организацией.');
+    }
+    const { password } = loginInput.pick({ password: true }).parse(req.body);
+    const current = await db.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+    if (!current || Buffer.byteLength(password) > 72 || !await bcrypt.compare(password, current.passwordHash)) {
+      throw new HttpError(400, 'Неверный пароль.');
+    }
+    await db.$transaction(async tx => {
+      // Lock the account before collecting reports to serialize deletion with new sessions and report inserts.
+      const [locked] = await tx.$queryRaw<{ role: string; passwordHash: string }[]>`
+        SELECT role, "passwordHash" FROM "User" WHERE id = ${user.id} FOR UPDATE
+      `;
+      if (!locked) return;
+      if (locked.role !== user.role || locked.passwordHash !== current.passwordHash) {
+        throw new HttpError(409, 'Учётная запись изменилась. Повторите действие.');
+      }
+      const reports = await tx.$queryRaw<{ id: number }[]>`
+        DELETE FROM "Defect" WHERE "authorId" = ${user.id} RETURNING id
+      `;
+      await tx.auditEntry.deleteMany({
+        where: { OR: [{ actorId: user.id }, { subject: { in: [`account:${user.id}`, ...reports.map(({ id }) => `report:${id}`)] } }] },
+      });
+      await tx.user.delete({ where: { id: user.id } });
+    });
+    res.sendStatus(204);
+  });
   const pushDeviceInput = z.object({ token: z.string().max(220).regex(/^(?:Expo|Exponent)PushToken\[[a-zA-Z0-9_-]+\]$/) });
   api.put('/push/device', express.json({ limit: '1kb' }), async (req, res) => {
     const user: Viewer = res.locals.user;

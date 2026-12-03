@@ -11,13 +11,14 @@ import HelpScreen from './screens/HelpScreen';
 import { api, ApiError, message, onExpiredSession, type Session } from './src/api';
 import { Dashboard } from './src/dashboard';
 import { ReportDetailScreen } from './src/reports';
-import { NewReport } from './src/new-report';
+import { NewReport, removeResidentDraft } from './src/new-report';
+import { DeleteAccount } from './src/delete-account';
 import { GeoEditor } from './src/geo-editor';
 import { Administrator } from './src/administrator';
-import { disablePush, pushAvailable } from './src/push';
+import { disablePush, forgetPushDevice, pushAvailable } from './src/push';
 import { Button, Choice, color, Field, Loading, PageView, PrivacyLink, ui } from './src/ui';
 
-type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined };
+type Routes = { Home: undefined; New: undefined; Report: { id: number }; Help: undefined; Admin: undefined; DeleteAccount: undefined };
 const Stack = createNativeStackNavigator<Routes>();
 const tokenKey = 'road-monitor-session';
 const lastEmailKey = 'road-monitor-last-email';
@@ -161,6 +162,7 @@ function RoadMonitor() {
   }} />;
 
   const resident = session.user.role === 'RESIDENT';
+  const canDeleteAccount = resident || session.user.role === 'ROAD_USER';
   return <NavigationContainer ref={navigation} onReady={() => setReady(true)}>
     <Stack.Navigator screenOptions={{ headerStyle: { backgroundColor: color.paper }, headerTintColor: color.ink,
       headerTitleStyle: { fontWeight: '700' }, headerShadowVisible: false, contentStyle: { backgroundColor: color.paper } }}>
@@ -168,8 +170,18 @@ function RoadMonitor() {
         {({ navigation }) => session.user.role === 'GIS' ? <GeoEditor session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')} /> :
           <Dashboard session={session} onLogout={logout} onHelp={() => navigation.navigate('Help')}
           onNew={() => navigation.navigate('New')} onReport={id => navigation.navigate('Report', { id })}
-          onAdmin={() => navigation.navigate('Admin')} />}
+          onAdmin={() => navigation.navigate('Admin')} onDeleteAccount={() => navigation.navigate('DeleteAccount')} />}
       </Stack.Screen>
+      {canDeleteAccount && <Stack.Screen name="DeleteAccount" options={{ title: 'Удаление аккаунта' }}>
+        {({ navigation }) => <DeleteAccount session={session} onCancel={() => navigation.goBack()} onDeleted={async () => {
+          await Promise.allSettled([
+            SecureStore.deleteItemAsync(lastEmailKey), forgetPushDevice(session),
+            ...(resident ? [removeResidentDraft(session.user.id)] : []),
+          ]);
+          try { await logout(false); }
+          finally { setReady(false); setSession(null); }
+        }} />}
+      </Stack.Screen>}
       {resident && <Stack.Screen name="New" options={{ title: 'Новая заявка' }}>
         {({ navigation }) => <NewReport session={session} onCreated={id => navigation.replace('Report', { id })} />}
       </Stack.Screen>}

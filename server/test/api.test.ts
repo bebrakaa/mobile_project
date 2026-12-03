@@ -106,6 +106,39 @@ async function submit({ request, resident, input }: Awaited<ReturnType<typeof se
   return response.json();
 }
 
+test('Удаление аккаунта: подтверждение паролем, отзыв сеансов и удаление связанных данных', async t => {
+  const ctx = await setup(t);
+  const { db, request, resident, other, inspector, password, emails, staffSession, moderate } = ctx;
+  const own = await submit(ctx);
+  const unrelated = await submit({ ...ctx, resident: other });
+  const account = await db.user.findUniqueOrThrow({ where: { email: emails[0] } });
+  const second = await request('/auth/login', 'POST', undefined, { email: account.email, password });
+  const secondToken = (await second.json()).token as string;
+  assert.equal((await moderate(own.id, own.version, await staffSession('MODERATOR'))).status, 200);
+  assert.equal((await request('/push/device', 'PUT', resident, { token: 'ExpoPushToken[account-delete-test]' })).status, 204);
+  await db.publicVote.create({ data: { userId: account.id, defectId: unrelated.id } });
+
+  assert.equal((await request('/me', 'DELETE', resident, { password: 'wrong' })).status, 400);
+  assert.equal((await request('/me', 'GET', secondToken)).status, 200);
+  assert.equal((await request('/me', 'DELETE', inspector, { password })).status, 403);
+  assert.equal((await request('/me', 'DELETE', resident, { password })).status, 204);
+  assert.equal((await request('/me', 'GET', resident)).status, 401);
+  assert.equal((await request('/me', 'GET', secondToken)).status, 401);
+  assert.equal((await request('/auth/login', 'POST', undefined, { email: account.email, password })).status, 401);
+  assert.equal(await db.defect.count({ where: { id: own.id } }), 0);
+  assert.equal(await db.defectPhoto.count({ where: { defectId: own.id } }), 0);
+  assert.equal(await db.statusHistory.count({ where: { defectId: own.id } }), 0);
+  assert.equal(await db.auditEntry.count({ where: { subject: `report:${own.id}` } }), 0);
+  assert.equal(await db.pushDevice.count({ where: { userId: account.id } }), 0);
+  assert.equal(await db.publicVote.count({ where: { userId: account.id } }), 0);
+  assert.equal(await db.user.count({ where: { id: account.id } }), 0);
+  assert.equal((await request(`/reports/${unrelated.id}`, 'GET', other)).status, 200);
+
+  const visitorToken = await staffSession('ROAD_USER');
+  assert.equal((await request('/me', 'DELETE', visitorToken, { password })).status, 204);
+  assert.equal((await request('/me', 'GET', visitorToken)).status, 401);
+});
+
 test('Модерация: радиус дубликатов и отказ с обязательным подтверждением', async t => {
   const fixture = await setup(t);
   const { request, resident, inspector, staffSession, input } = fixture;

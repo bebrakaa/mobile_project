@@ -15,9 +15,27 @@ import { Button, Choice, color, Field, Loading, PageView, ui } from './ui';
 type Draft = { requestKey: string; description: string; address: string; typeId: string; districtId: string; latitude: string; longitude: string; photo: string; pending?: boolean };
 const emptyDraft = (): Draft => ({ requestKey: randomUUID(), description: '', address: '', typeId: '', districtId: '', latitude: '', longitude: '', photo: '' });
 const coordinate = (value: string) => value.trim() ? Number(value.replace(',', '.')) : NaN;
+const draftKey = (userId: string) => `report-draft-${userId}`;
+
+export async function removeResidentDraft(userId: string) {
+  const key = draftKey(userId);
+  const raw = await AsyncStorage.getItem(key);
+  try {
+    if (!raw) return;
+    const { photo } = JSON.parse(raw) as Partial<Draft>;
+    const directory = Paths.document.uri.replace(/\/?$/, '/');
+    if (typeof photo === 'string' && photo.startsWith(directory) &&
+      /^report-[0-9a-f-]+\.jpg$/i.test(photo.slice(directory.length))) {
+      const file = new File(photo);
+      if (file.exists) file.delete();
+    }
+  } finally {
+    await AsyncStorage.removeItem(key);
+  }
+}
 
 export function NewReport({ session, onCreated }: { session: Session; onCreated: (id: number) => void }) {
-  const key = `report-draft-${session.user.id}`;
+  const key = draftKey(session.user.id);
   const [draft, setDraft] = useState(emptyDraft);
   const [catalog, setCatalog] = useState<Catalog>();
   const [ready, setReady] = useState(false);
