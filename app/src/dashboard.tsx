@@ -29,8 +29,9 @@ function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) 
 
 type Section = 'list' | 'map' | 'updates' | 'profile' | 'analytics';
 const tabSymbols: Record<Section, string> = { list: '≡', map: '⌖', updates: '◷', profile: '●', analytics: '▥' };
-export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin }: {
+export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin, onDeleteAccount }: {
   session: Session; onNew: () => void; onReport: (id: number) => void; onHelp: () => void; onLogout: () => Promise<void>; onAdmin: () => void;
+  onDeleteAccount: () => void;
 }) {
   const role = session.user.role;
   const { width, fontScale } = useWindowDimensions();
@@ -190,6 +191,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin 
         <Button label="Справка" secondary onPress={onHelp} />
         <PrivacyLink />
         <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
+        {(resident || role === 'ROAD_USER') && <Button label="Удалить аккаунт" secondary onPress={onDeleteAccount} />}
       </>}
       {busy && <Loading />}
       {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}

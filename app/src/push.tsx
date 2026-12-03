@@ -9,6 +9,7 @@ import { Button, ui } from './ui';
 const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
 const channelId = 'road-updates';
 const keyFor = (session: Session) => `road-push.${session.user.id}`;
+export const forgetPushDevice = (session: Session) => SecureStore.deleteItemAsync(keyFor(session));
 export const pushAvailable = Platform.OS === 'android' && !!projectId;
 
 if (pushAvailable) Notifications.setNotificationHandler({
@@ -20,7 +21,7 @@ export async function disablePush(session: Session) {
   const token = await SecureStore.getItemAsync(key);
   if (!token) return;
   await api(emptySchema, '/push/device', session.token, 'DELETE', { token });
-  await SecureStore.deleteItemAsync(key);
+  await forgetPushDevice(session);
 }
 
 async function enablePush(session: Session) {
