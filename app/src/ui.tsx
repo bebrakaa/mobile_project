@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { DOCS_BASE } from '../config';
 import { statuses, type Status } from './api';
 
 export const color = {
@@ -121,7 +122,7 @@ export function Loading() {
 }
 
 export function PrivacyLink() {
-  const url = process.env.EXPO_PUBLIC_PRIVACY_URL;
+  const url = process.env.EXPO_PUBLIC_PRIVACY_URL || `${DOCS_BASE}/privacy/`;
   if (!url?.startsWith('https://')) return null;
   return <Button label="Политика конфиденциальности" secondary onPress={() => {
     void Linking.openURL(url).catch(() => Alert.alert('Не удалось открыть ссылку'));
