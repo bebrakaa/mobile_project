@@ -83,6 +83,11 @@ jobs:
         with:
           path: app/android/app/build/outputs/apk/release/app-release.apk
           key: ${{ steps.acceptance-apk.outputs.cache-primary-key }}
+      - name: Verify merged Android permissions
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions \
+            app/android/app/build/outputs/apk/release/app-release.apk \
+            | python3 project/android/check-permissions.py
       - name: Prepare isolated API
         working-directory: server
         run: |
