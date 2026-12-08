@@ -270,6 +270,9 @@ def verify_account_deletion():
     find("Войти", scroll=2)
     sign_in(visitor, visitor_password)
     find("Неверный email или пароль.", scroll=2)
+    screenshot("01a-account-deleted")
+    adb("shell", "am", "force-stop", PACKAGE)
+    open_app()
 
 
 def resident_reports():
