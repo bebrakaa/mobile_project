@@ -170,13 +170,13 @@ def logout():
         if node.get("clickable") == "true" and node.get("class") == profile.get("class")
         and node.get("content-desc") in tab_labels
     )
-    x, y = center(profile)
-    adb("shell", "input", "tap", str(x), str(y))
-    time.sleep(.4)
-    if profile.get("selected") == "true":
-        find("Справка", clickable=True, above=tab_top, scroll=-7)
+    already_in_profile = profile.get("selected") == "true"
+    if not already_in_profile:
+        x, y = center(profile)
+        adb("shell", "input", "tap", str(x), str(y))
+        time.sleep(.4)
     # Android may report a button behind the fixed tabs while the profile is scrolling.
-    tap("Выйти", clickable=True, above=tab_top, scroll=7)
+    tap("Выйти", clickable=True, above=tab_top, scroll=-7 if already_in_profile else 7)
     find("Войти", scroll=2)
 
 

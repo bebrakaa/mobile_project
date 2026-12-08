@@ -185,12 +185,12 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
           <Text style={[ui.heading, ui.onHero]}>{session.user.name}</Text>
           <Text style={[ui.body, ui.onHero]}>{session.user.email}</Text>
         </View>
+        <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
         {pushAvailable && (resident || inspector || contractor) && <PushSettings session={session} />}
         {role === 'ADMIN' && <Button label="Аккаунты и журнал" onPress={onAdmin} />}
         {(role === 'MODERATOR' || role === 'ADMIN') && <Button label="Жалобы на карте" secondary onPress={onMapComplaints} />}
         <Button label="Справка" secondary onPress={onHelp} />
         <PrivacyLink />
-        <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
         {(resident || role === 'ROAD_USER') && <Button label="Удалить аккаунт" secondary onPress={onDeleteAccount} />}
         {stats && <Statistics stats={stats.data} district={district} days={days} busy={busy}
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
