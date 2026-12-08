@@ -157,8 +157,8 @@ def sign_in(email, password):
 
 
 def logout():
-    tap("Профиль")
-    tap("Выйти", scroll=4)
+    tap("Профиль", clickable=True)
+    tap("Выйти", clickable=True, scroll=7)
     find("Войти", scroll=2)
 
 
