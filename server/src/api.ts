@@ -64,10 +64,14 @@ export function createApi(db: PrismaClient, secret: string, retention?: {
 
   auth.use(authLimit, express.json({ limit: '8kb' }));
   auth.post('/register', async (req, res) => {
-    const { password, profile, ...fields } = registerInput.extend({ profile: z.enum(['resident', 'road-user']).default('resident') }).parse(req.body);
+    const { password, profile, consentVersion, ...fields } = registerInput.extend({
+      profile: z.enum(['resident', 'road-user']).default('resident'),
+      consentVersion: z.literal('2026-12-08'),
+    }).parse(req.body);
     try {
       const user = await db.user.create({
-        data: { ...fields, role: profile === 'road-user' ? 'ROAD_USER' : 'RESIDENT', passwordHash: await bcrypt.hash(password, 12) }, select: publicUser,
+        data: { ...fields, consentVersion, consentAcceptedAt: new Date(),
+          role: profile === 'road-user' ? 'ROAD_USER' : 'RESIDENT', passwordHash: await bcrypt.hash(password, 12) }, select: publicUser,
       });
       res.status(201).json(await session(user));
     } catch (error) {
