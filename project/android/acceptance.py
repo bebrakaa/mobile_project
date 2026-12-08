@@ -166,6 +166,9 @@ def logout():
     profile = find("Профиль", clickable=True)
     x, y = center(profile)
     adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.4)
+    if profile.get("selected") == "true":
+        find("Справка", clickable=True, above=bounds(profile)[1], scroll=-7)
     # Android may report a button behind the fixed tabs while the profile is scrolling.
     tap("Выйти", clickable=True, above=bounds(profile)[1], scroll=7)
     find("Войти", scroll=2)
@@ -424,7 +427,7 @@ def run():
     screenshot("04-inspection")
     back()
     tap("Профиль")
-    find("Сводка по заявкам")
+    find("Сводка по заявкам", scroll=3)
     tap("7 дней", scroll=2)
     find("Всего: 1", scroll=2)
     screenshot("04b-statistics")
