@@ -174,16 +174,20 @@ def verify_layouts():
         screenshot(f"15-layout-{width}x{height}")
 
 
-def verify_compact_roles():
-    global SCREEN_HEIGHT
-    visitor = "road-user@example.test"
-    visitor_password = "RoadTestVisitor2026"
+def register_visitor(email, password):
     registration = Request("http://127.0.0.1:4000/api/auth/register", json.dumps({
-        "name": "Road Test Visitor", "email": visitor, "password": visitor_password, "profile": "road-user",
+        "name": "Road Test Visitor", "email": email, "password": password, "profile": "road-user",
         "consentVersion": "2026-12-08",
     }).encode(), {"Content-Type": "application/json"})
     with urlopen(registration, timeout=10) as response:
         assert response.status == 201
+
+
+def verify_compact_roles():
+    global SCREEN_HEIGHT
+    visitor = "road-user@example.test"
+    visitor_password = "RoadTestVisitor2026"
+    register_visitor(visitor, visitor_password)
 
     logout()
     previous_scale = adb("shell", "settings", "get", "system", "font_scale").decode().strip()
@@ -252,7 +256,12 @@ def verify_compact_roles():
         adb("shell", "wm", "size", "1080x2160")
         SCREEN_HEIGHT = 2160
 
-    print("11 Delete the synthetic road-user account through Android.")
+
+def verify_account_deletion():
+    print("01a Delete a synthetic road-user account through Android.")
+    visitor = "delete-road-user@example.test"
+    visitor_password = "RoadTestVisitor2026"
+    register_visitor(visitor, visitor_password)
     sign_in(visitor, visitor_password)
     tap("Профиль")
     tap("Удалить аккаунт", scroll=5)
@@ -288,6 +297,10 @@ def run():
     tap("Зарегистрироваться", scroll=2)
     find("Мои заявки")
     screenshot("01-resident")
+    logout()
+    verify_account_deletion()
+    sign_in(RESIDENT, RESIDENT_PASSWORD)
+    find("Мои заявки")
 
     print("02 Select a point without granting location and validate the form.")
     tap(r"Новая заявка", pattern=True)
@@ -363,8 +376,8 @@ def run():
     sign_in("engineer@example.test", "RoadTestEngineer2026")
     tap(ADDRESS, pattern=True, scroll=3)
     enter("Задание", "Repair the damaged pavement.", scroll=3)
-    tap("Дорожная служба", scroll=3)
-    tap("Назначить работы", scroll=3)
+    tap("Дорожная служба", clickable=True, scroll=3)
+    tap("Назначить работы", clickable=True, scroll=3)
     find("Назначена подрядчику", scroll=-5)
     screenshot("04a-assigned")
     back()
