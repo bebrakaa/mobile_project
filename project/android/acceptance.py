@@ -44,8 +44,12 @@ def matches(node, label, pattern, field):
     return any(re.search(label, value) if pattern else value == label for value in values)
 
 
+def bounds(node):
+    return tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+
+
 def center(node):
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    x1, y1, x2, y2 = bounds(node)
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
@@ -58,7 +62,7 @@ def swipe(up=True):
     time.sleep(.4)
 
 
-def find(label, *, pattern=False, field=False, clickable=False, scroll=0, timeout=30):
+def find(label, *, pattern=False, field=False, clickable=False, above=None, scroll=0, timeout=30):
     deadline = time.monotonic() + timeout
     swipes = 0
     while time.monotonic() < deadline:
@@ -67,6 +71,8 @@ def find(label, *, pattern=False, field=False, clickable=False, scroll=0, timeou
             if not matches(node, label, pattern, field) or node.get("enabled") == "false":
                 continue
             if clickable and (node.get("clickable") != "true" or not 120 <= center(node)[1] <= SCREEN_HEIGHT - 85):
+                continue
+            if above is not None and bounds(node)[3] > above:
                 continue
             if field and not 120 <= center(node)[1] <= SCREEN_HEIGHT - 85:
                 continue
@@ -157,8 +163,11 @@ def sign_in(email, password):
 
 
 def logout():
-    tap("Профиль", clickable=True)
-    tap("Выйти", clickable=True, scroll=7)
+    profile = find("Профиль", clickable=True)
+    x, y = center(profile)
+    adb("shell", "input", "tap", str(x), str(y))
+    # Android may report a button behind the fixed tabs while the profile is scrolling.
+    tap("Выйти", clickable=True, above=bounds(profile)[1], scroll=7)
     find("Войти", scroll=2)
 
 
