@@ -180,6 +180,7 @@ def verify_compact_roles():
     visitor_password = "RoadTestVisitor2026"
     registration = Request("http://127.0.0.1:4000/api/auth/register", json.dumps({
         "name": "Road Test Visitor", "email": visitor, "password": visitor_password, "profile": "road-user",
+        "consentVersion": "2026-12-08",
     }).encode(), {"Content-Type": "application/json"})
     with urlopen(registration, timeout=10) as response:
         assert response.status == 201
@@ -251,6 +252,16 @@ def verify_compact_roles():
         adb("shell", "wm", "size", "1080x2160")
         SCREEN_HEIGHT = 2160
 
+    print("11 Delete the synthetic road-user account through Android.")
+    sign_in(visitor, visitor_password)
+    tap("Профиль")
+    tap("Удалить аккаунт", scroll=5)
+    enter("Текущий пароль", visitor_password, scroll=2)
+    tap("Удалить аккаунт и заявки", scroll=3)
+    find("Войти", scroll=2)
+    sign_in(visitor, visitor_password)
+    find("Неверный email или пароль.", scroll=2)
+
 
 def resident_reports():
     base = "http://127.0.0.1:4000/api"
@@ -270,6 +281,10 @@ def run():
     enter("Имя", "Road Test Resident")
     enter("Email", RESIDENT)
     enter("Пароль", RESIDENT_PASSWORD)
+    find("Согласен на обработку данных", scroll=4)
+    swipe()
+    assert any(matches(node, "Зарегистрироваться", False, False) and node.get("enabled") == "false" for node in ui())
+    tap("Согласен на обработку данных", scroll=-3)
     tap("Зарегистрироваться", scroll=2)
     find("Мои заявки")
     screenshot("01-resident")

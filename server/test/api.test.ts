@@ -54,10 +54,16 @@ async function setup(t: TestContext) {
     });
   }
   async function register(email: string) {
-    const response = await request('/auth/register', 'POST', undefined, { email, password, name: 'Житель', role: 'INSPECTOR' });
+    const fields = { email, password, name: 'Житель', role: 'INSPECTOR' };
+    assert.equal((await request('/auth/register', 'POST', undefined, fields)).status, 400);
+    assert.equal((await request('/auth/register', 'POST', undefined, { ...fields, consentVersion: 'obsolete' })).status, 400);
+    const response = await request('/auth/register', 'POST', undefined, { ...fields, consentVersion: '2026-12-08' });
     assert.equal(response.status, 201);
     const account = await response.json();
     assert.equal(account.user.role, 'RESIDENT');
+    const saved = await db.user.findUniqueOrThrow({ where: { email } });
+    assert.equal(saved.consentVersion, '2026-12-08');
+    assert.ok(saved.consentAcceptedAt instanceof Date);
     return account.token as string;
   }
   const resident = await register(emails[0]);
@@ -587,7 +593,7 @@ test('Карта и аналитика: публичная проекция, е�
   const performer = await contractorSession(0);
   const driverMail = `driver-${randomUUID()}@example.test`;
   emails.push(driverMail);
-  const registration = await request('/auth/register', 'POST', undefined, { name: 'Водитель', email: driverMail, password, profile: 'road-user' });
+  const registration = await request('/auth/register', 'POST', undefined, { name: 'Водитель', email: driverMail, password, profile: 'road-user', consentVersion: '2026-12-08' });
   assert.equal(registration.status, 201);
   const publicUser = await registration.json();
   assert.equal(publicUser.user.role, 'ROAD_USER');

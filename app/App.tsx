@@ -33,6 +33,7 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [consent, setConsent] = useState(false);
   const emailEdited = useRef(false);
 
   useEffect(() => {
@@ -44,12 +45,13 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
   }, []);
 
   async function submit() {
+    if (register && !consent) return;
     setBusy(true);
     setError('');
     try {
       const credentials = { email: email.trim(), password };
       const session = await api(sessionSchema, register ? '/auth/register' : '/auth/login', undefined, 'POST',
-        register ? { ...credentials, name: name.trim(), profile } : credentials);
+        register ? { ...credentials, name: name.trim(), profile, consentVersion: '2026-12-08' } : credentials);
       await SecureStore.setItemAsync(lastEmailKey, session.user.email).catch(() => {});
       await onSession(session);
     } catch (failure) {
@@ -90,10 +92,19 @@ function SignIn({ onSession }: { onSession: (session: Session) => Promise<void> 
         </Pressable>
       </View>
       {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
+      {register && <View style={{ gap: 8 }}>
+        <Text accessibilityRole="header" style={ui.heading}>Согласие на обработку данных</Text>
+        <Text style={ui.muted}>Я разрешаю Мошталеву Григорию Сергеевичу обрабатывать имя, email, хеш пароля и данные сеанса для регистрации, входа и защиты аккаунта в учебном приложении «Дорожный монитор». Учебный сервер и база размещены во Франкфурте. Для демонстрации используйте тестовые данные. Срок хранения аккаунта — до 30 дней после защиты. Согласие можно отозвать, удалив аккаунт в профиле или написав на gmoshtalyov@yandex.ru.</Text>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: consent, disabled: busy }}
+          accessibilityLabel="Согласен на обработку данных" disabled={busy}
+          style={{ minHeight: 48, justifyContent: 'center' }} onPress={() => setConsent(value => !value)}>
+          <Text style={ui.eyebrow}>{consent ? '☑' : '☐'} Согласен на обработку данных</Text>
+        </Pressable>
+      </View>}
       <Button label={busy ? 'Подождите…' : register ? 'Зарегистрироваться' : 'Войти'} onPress={() => void submit()}
-        disabled={busy || !email.trim() || !password || (register && (name.trim().length < 2 || password.length < 12))} />
+        disabled={busy || !email.trim() || !password || (register && (!consent || name.trim().length < 2 || password.length < 12))} />
       <Button secondary label={register ? 'У меня есть аккаунт' : 'Создать аккаунт'} disabled={busy}
-        onPress={() => { setRegister(!register); setPassword(''); setShowPassword(false); setError(''); }} />
+        onPress={() => { setRegister(!register); setConsent(false); setPassword(''); setShowPassword(false); setError(''); }} />
     </View>
     <PrivacyLink />
   </PageView>;

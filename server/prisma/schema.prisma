@@ -44,6 +44,8 @@ model User {
   role         Role     @default(RESIDENT)
   createdAt    DateTime @default(now())
   blockedAt    DateTime?
+  consentVersion String?
+  consentAcceptedAt DateTime?
   reports      Defect[] @relation("author")
   assignments  Defect[] @relation("inspector")
   currentWork  Task[]
