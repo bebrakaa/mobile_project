@@ -19,7 +19,7 @@
 
 ## Выпуск и документация разработчика
 
-- [Скачать подписанный APK 1.0.6](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.6)
+- [Скачать подписанный APK 1.0.7](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.7)
 - [Архитектура, требования и запуск](https://github.com/bebrakaa/mobile_project/tree/main/project)
 - [Протокол испытаний](https://github.com/bebrakaa/mobile_project/blob/main/project/testing.md)
 - [Материалы для RuStore](https://github.com/bebrakaa/mobile_project/blob/main/project/store/console-copy.md)
