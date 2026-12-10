@@ -2,6 +2,7 @@
 - [Начало работы](/start/)
   - [Подача заявки о дефекте](/start/podacha-zayavki/)
   - [Вход и аккаунт](/start/vhod-i-akkount/)
+  - [Карта и геолокация](/start/karta/)
 - [Работа с заявками](/zayavki/)
   - [Статусы заявки](/zayavki/statusy/)
 - [Частые вопросы](/faq/)
