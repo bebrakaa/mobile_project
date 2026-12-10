@@ -15,13 +15,13 @@ import { Badge, Button, Choice, color, Loading, PageView, PrivacyLink, ui } from
 function ReportCard({ report, onOpen }: { report: Report; onOpen: () => void }) {
   return <Pressable accessibilityRole="button" onPress={onOpen} style={({ pressed }) => [ui.card, styles.report, pressed && ui.pressed]}>
     <View style={styles.reportContent}>
-      <Text style={ui.muted}>№ {report.id} · {localDate(report.createdAt)}</Text>
-      <Text style={ui.heading}>{report.type.label}</Text>
-      <Text style={ui.body}>{report.address}</Text>
-      <View style={ui.row}>
+      <View style={styles.reportMeta}>
         <Badge status={report.status} />
         {report.deadlineState === 'OVERDUE' && <Text style={ui.error}>Просрочена</Text>}
       </View>
+      <Text style={styles.reportTitle}>{report.address}</Text>
+      <Text style={ui.muted}>{report.type.label} · № {report.id}</Text>
+      <Text style={styles.reportDate}>{localDate(report.createdAt)}</Text>
     </View>
     <Text importantForAccessibility="no" style={styles.chevron}>›</Text>
   </Pressable>;
@@ -48,6 +48,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
   const [district, setDistrict] = useState('');
   const [days, setDays] = useState<StatsPeriod>('');
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const inspector = role === 'INSPECTOR';
   const contractor = role === 'CONTRACTOR';
@@ -124,26 +125,38 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
   if (role === 'ANALYST' || role === 'ADMIN') tabs.push(['analytics', 'Аналитика']);
   tabs.push(['profile', 'Профиль']);
   const wrapTabs = tabs.length === 4 && width < 292 * fontScale;
+  const refreshByGesture = section === 'list' || section === 'updates';
+  async function refresh() {
+    if (busy) return;
+    setRefreshing(true);
+    try { await load({ active: true }); }
+    finally { setRefreshing(false); }
+  }
   return <View style={ui.page}>
-    <PageView key={section} aboveTabs>
+    <PageView key={section} aboveTabs refreshing={refreshing}
+      onRefresh={refreshByGesture ? () => void refresh() : undefined}>
       {section === 'list' && <>
-        <View style={resident ? ui.hero : undefined}>
-          <Text accessibilityRole="header" style={[ui.title, resident && ui.onHero]}>{contractor ? 'Мои наряды' : resident ? 'Мои заявки' : role === 'MODERATOR' ? 'Очередь модерации' : 'Очередь заявок'}</Text>
-          {resident && <>
-            <Text style={[ui.muted, ui.onHero]}>Здесь можно сообщить о дефекте и проверить, что по нему сделано.</Text>
-            <Button label="＋ Новая заявка" light onPress={onNew} />
-          </>}
-        </View>
+        <Text accessibilityRole="header" style={ui.title}>{contractor ? 'Мои наряды' : resident ? 'Мои заявки' : role === 'MODERATOR' ? 'Очередь модерации' : 'Очередь заявок'}</Text>
+        {resident && <Pressable accessibilityRole="button" accessibilityLabel="Новая заявка" onPress={onNew}
+          style={({ pressed }) => [ui.hero, styles.createReport, pressed && ui.pressed]}>
+          <View style={styles.createContent}>
+            <Text style={[ui.heading, ui.onHero]}>Сообщить о дефекте</Text>
+            <Text style={[ui.muted, ui.onHero]}>Отметьте место и приложите фото.</Text>
+          </View>
+          <View importantForAccessibility="no-hide-descendants" style={styles.createIcon}>
+            <Text allowFontScaling={false} style={styles.createIconText}>＋</Text>
+          </View>
+        </Pressable>}
         {inspector && <View style={ui.row}>
           {([['', 'Вся очередь'], ['mine', 'Назначены мне'], ['overdue', 'Просрочены']] as const).map(([value, label]) =>
             <Choice key={value} label={label} selected={scope === value} disabled={busy}
               onPress={() => { if (scope !== value) { setPage(undefined); setScope(value); } }} />)}
         </View>}
-        <View style={ui.card}>
+        <View style={styles.filters}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFilters }}
             onPress={() => setShowFilters(value => !value)} style={styles.filterToggle}>
-            <Text style={[ui.body, styles.reportContent]}>Статус · {filter ? statuses[filter] : 'Все'}</Text>
-            <Text importantForAccessibility="no" style={ui.eyebrow}>{showFilters ? 'Свернуть' : 'Выбрать'}</Text>
+            <Text style={[ui.body, styles.filterLabel]}>Статус · {filter ? statuses[filter] : 'Все'}</Text>
+            <Text importantForAccessibility="no" style={ui.eyebrow}>{showFilters ? '⌃' : '⌄'}</Text>
           </Pressable>
           {showFilters && <View style={ui.row}>
             <Choice label="Все" selected={!filter} disabled={busy} onPress={() => { if (filter) { setPage(undefined); setFilter(''); } }} />
@@ -151,7 +164,9 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
               disabled={busy} onPress={() => { if (filter !== key) { setPage(undefined); setFilter(key as Status); } }} />)}
           </View>}
         </View>
-        {page?.items.map(report => <ReportCard key={report.id} report={report} onOpen={() => onReport(report.id)} />)}
+        {!!page?.items.length && <View style={styles.reportList}>
+          {page.items.map(report => <ReportCard key={report.id} report={report} onOpen={() => onReport(report.id)} />)}
+        </View>}
         {!busy && page?.items.length === 0 && <View style={ui.card}>
           <Text style={ui.heading}>{contractor ? 'Назначений пока нет' : 'Заявок пока нет'}</Text>
           {resident && !filter && <Text style={ui.muted}>Создайте заявку, если заметили проблему на дороге.</Text>}
@@ -159,7 +174,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
         {page?.before ? <Button label="Загрузить ещё" secondary disabled={busy} onPress={() => void more()} /> : null}
       </>}
       {section === 'map' && <>
-        <Text style={ui.title}>Карта заявок</Text>
+        <Text accessibilityRole="header" style={ui.title}>Карта заявок</Text>
         {resident && <View style={ui.row}>
           <Choice label="Мои заявки" selected={!publicMode} onPress={() => setPublicMode(false)} />
           <Choice label="Публичная карта" selected={publicMode} onPress={() => setPublicMode(true)} />
@@ -171,7 +186,7 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
         </>}
       </>}
       {section === 'updates' && <>
-        <Text style={ui.title}>Обновления</Text>
+        <Text accessibilityRole="header" style={ui.title}>Обновления</Text>
         <Text style={ui.muted}>{updates?.unread ? `Непрочитанных: ${updates.unread}` : 'Изменения статусов ваших заявок'}</Text>
         {updates?.items.map(entry => <UpdateCard key={entry.id} entry={entry} onOpen={() => void openUpdate(entry)} />)}
         {updates?.items.length === 0 && <Text style={ui.muted}>Обновлений пока нет.</Text>}
@@ -179,13 +194,17 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
       </>}
       {section === 'analytics' && <Analytics token={session.token} />}
       {section === 'profile' && <>
-        <Text style={ui.title}>Профиль</Text>
-        <View style={ui.hero}>
-          <Text style={[ui.eyebrow, ui.onHero]}>{roleLabels[role]}</Text>
-          <Text style={[ui.heading, ui.onHero]}>{session.user.name}</Text>
-          <Text style={[ui.body, ui.onHero]}>{session.user.email}</Text>
+        <Text accessibilityRole="header" style={ui.title}>Профиль</Text>
+        <View style={[ui.card, styles.profile]}>
+          <View importantForAccessibility="no-hide-descendants" style={styles.profileIcon}>
+            <Text style={[ui.heading, ui.secondaryText]} allowFontScaling={false}>{session.user.name.trim().charAt(0).toUpperCase()}</Text>
+          </View>
+          <View style={styles.createContent}>
+            <Text style={ui.eyebrow}>{roleLabels[role]}</Text>
+            <Text style={ui.heading}>{session.user.name}</Text>
+            <Text style={ui.muted}>{session.user.email}</Text>
+          </View>
         </View>
-        <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
         {pushAvailable && (resident || inspector || contractor) && <PushSettings session={session} />}
         {role === 'ADMIN' && <Button label="Аккаунты и журнал" onPress={onAdmin} />}
         {(role === 'MODERATOR' || role === 'ADMIN') && <Button label="Жалобы на карте" secondary onPress={onMapComplaints} />}
@@ -194,8 +213,9 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
         {(resident || role === 'ROAD_USER') && <Button label="Удалить аккаунт" secondary onPress={onDeleteAccount} />}
         {stats && <Statistics stats={stats.data} district={district} days={days} busy={busy}
           current={stats.query === statsPath} onDistrict={setDistrict} onDays={setDays} onError={failure => setError(message(failure))} />}
+        <Button label="Выйти" secondary onPress={() => void onLogout().catch(failure => setError(message(failure)))} />
       </>}
-      {busy && <Loading />}
+      {busy && !refreshing && <Loading />}
       {error ? <Text accessibilityRole="alert" style={ui.error}>{error}</Text> : null}
       {section !== 'analytics' && (section !== 'profile' || hasStats) && (section !== 'map' || !publicMode) &&
         <Button label={error ? 'Повторить загрузку' : 'Обновить'} secondary disabled={busy} onPress={() => void load({ active: true })} />}
@@ -218,10 +238,22 @@ export function Dashboard({ session, onNew, onReport, onHelp, onLogout, onAdmin,
 }
 
 const styles = StyleSheet.create({
-  report: { flexDirection: 'row', alignItems: 'center' },
-  reportContent: { flex: 1, gap: 6 },
+  createReport: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16 },
+  createContent: { flex: 1, gap: 4 },
+  createIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: color.cream, alignItems: 'center', justifyContent: 'center' },
+  createIconText: { color: color.darkAccent, fontSize: 23 },
+  reportList: { gap: 10 },
+  report: { flexDirection: 'row', alignItems: 'center', borderRadius: 16 },
+  reportContent: { flex: 1, gap: 4 },
+  reportMeta: { ...ui.row, marginBottom: 3 },
+  reportTitle: { ...ui.heading, fontSize: 18 },
+  reportDate: { color: color.muted, fontSize: 12 },
   chevron: { fontSize: 24, color: color.accent },
-  filterToggle: { ...ui.row, minHeight: 44, justifyContent: 'space-between' },
+  filters: { borderBottomWidth: 1, borderColor: color.line, paddingBottom: 6, gap: 8 },
+  filterToggle: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  filterLabel: { flex: 1, fontWeight: '600', fontSize: 14 },
+  profile: { flexDirection: 'row', alignItems: 'flex-start', backgroundColor: color.cream },
+  profileIcon: { width: 44, height: 44, borderRadius: 15, backgroundColor: color.tint, alignItems: 'center', justifyContent: 'center' },
   navigation: { borderTopWidth: 1, borderColor: color.line, backgroundColor: color.white },
   tabs: { flexDirection: 'row', paddingHorizontal: 6, paddingVertical: 5 },
   tab: { flex: 1, paddingVertical: 3, paddingHorizontal: 2, minHeight: 54, justifyContent: 'center', alignItems: 'center', gap: 2 },

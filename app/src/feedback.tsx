@@ -1,18 +1,28 @@
 import { ratingSchema } from './contracts';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, localDate, message, type Rating, type ReportUpdate } from './api';
-import { Badge, Button, Field, ui } from './ui';
+import { Badge, Button, color, Field, ui } from './ui';
 
 export function UpdateCard({ entry, onOpen }: { entry: ReportUpdate; onOpen: () => void }) {
-  return <View style={ui.card}>
-    <Text style={ui.eyebrow}>{entry.readAt ? '' : 'Новое · '}№ {entry.defect.id} · {localDate(entry.createdAt)}</Text>
-    <Text style={ui.heading}>{entry.defect.address}</Text>
-    <Badge status={entry.status} />
-    {entry.note ? <Text style={ui.muted}>{entry.note}</Text> : null}
-    <Button label="Открыть заявку" secondary onPress={onOpen} />
-  </View>;
+  return <Pressable accessibilityRole="button" accessibilityHint="Открывает заявку" onPress={onOpen}
+    style={({ pressed }) => [ui.card, styles.update, !entry.readAt && styles.unread, pressed && ui.pressed]}>
+    <View style={styles.updateContent}>
+      <Text style={ui.eyebrow}>{entry.readAt ? '' : 'Новое · '}№ {entry.defect.id} · {localDate(entry.createdAt)}</Text>
+      <Text style={ui.heading}>{entry.defect.address}</Text>
+      <Badge status={entry.status} />
+      {entry.note ? <Text style={ui.muted}>{entry.note}</Text> : null}
+    </View>
+    <Text style={styles.chevron} importantForAccessibility="no">›</Text>
+  </Pressable>;
 }
+
+const styles = StyleSheet.create({
+  update: { flexDirection: 'row', alignItems: 'center' },
+  unread: { backgroundColor: color.cream, borderColor: '#E8CBB8' },
+  updateContent: { flex: 1, gap: 7 },
+  chevron: { color: color.accent, fontSize: 24 },
+});
 
 export function ReportRating({ reportId, token, rating, canRate, onSaved }: {
   reportId: number; token: string; rating: Rating | null; canRate: boolean; onSaved: (value: Rating) => void;

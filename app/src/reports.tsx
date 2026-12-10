@@ -1,13 +1,13 @@
 import { nearbySchema, reportDetailSchema } from './contracts';
 import { useEffect, useRef, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { api, ApiError, baseUrl, localDate, message, statuses, type NearbyReport, type ReportDetail, type Session } from './api';
 import { ReportRating } from './feedback';
 import { Assignment, shareInspection } from './assignment';
 import { InspectorActions } from './inspector-actions';
 import { InspectionForm, ModerationActions } from './field-actions';
 import { ContractorActions, WorkOrderEditor, WorkOrderHistory } from './work-order';
-import { Badge, Button, color, Loading, PageView, ui } from './ui';
+import { Badge, Button, Choice, color, Loading, PageView, ui } from './ui';
 
 const deadlineLabels = { ON_TIME: 'По графику', DUE_SOON: 'До срока меньше суток', OVERDUE: 'Просрочена', DONE: 'В срок', LATE: 'Выполнена с опозданием' };
 
@@ -57,16 +57,15 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
 
   return <PageView>
     {report && report.id === id && <>
-      <View style={[ui.card, { backgroundColor: color.cream, borderColor: '#E8CBB8' }]}>
+      <View style={[ui.card, styles.overview]}>
         <Badge status={report.status} />
-        <Text accessibilityRole="header" style={ui.title}>{report.type.label}</Text>
-        <Text style={ui.body}>{report.address}</Text>
-        <Text style={ui.muted}>{report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</Text>
-        {report.inspector && <Text style={ui.muted}>Инспектор · {report.inspector.name}</Text>}
-      </View>
-      <View style={ui.card}>
-        <Text accessibilityRole="header" style={ui.heading}>Описание</Text>
+        <Text accessibilityRole="header" style={ui.title}>{report.address}</Text>
+        <Text style={ui.eyebrow}>{report.type.label}</Text>
         <Text style={ui.body}>{report.description}</Text>
+        <View style={styles.overviewMeta}>
+          <Text style={ui.muted}>{report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</Text>
+          {report.inspector && <Text style={ui.muted}>Инспектор · {report.inspector.name}</Text>}
+        </View>
       </View>
       {(report.road || report.asset || report.zone) && <View style={ui.card}>
         <Text style={ui.heading}>Привязка к дороге</Text>
@@ -95,7 +94,7 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
       </View>}
       {report.photos.length > 0 && <View style={ui.card}>
         <Text style={ui.heading}>Фотографии</Text>
-        <View style={ui.row}>{report.photos.map((item, index) => <Button key={item.id} secondary
+        <View style={ui.row}>{report.photos.map((item, index) => <Choice key={item.id} selected={activePhoto === item.id}
           label={item.kind === 'BEFORE' ? 'До работ' : item.kind === 'INSPECTION' ? 'Осмотр' : `После работ · ${index + 1}`}
           onPress={() => setActivePhoto(activePhoto === item.id ? undefined : item.id)} />)}</View>
         {activePhoto && <ReportPhoto key={activePhoto} reportId={id} photoId={activePhoto} token={session.token} />}
@@ -120,12 +119,17 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
         canRate={session.user.role === 'RESIDENT'} onSaved={rating => setReport(old => old && { ...old, rating })} />}
       <View style={ui.card}>
         <Text accessibilityRole="header" style={ui.heading}>История заявки</Text>
-        {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`}
-          style={{ borderLeftWidth: 2, borderLeftColor: color.line, paddingLeft: 13, paddingVertical: 5, gap: 4 }}>
-          <Text style={ui.eyebrow}>{localDate(entry.createdAt)}</Text>
-          <Text style={[ui.body, { fontWeight: '600' }]}>{statuses[entry.status]}</Text>
-          {entry.actor && <Text style={ui.muted}>{entry.actor.name}</Text>}
-          {entry.note && <Text style={ui.muted}>{entry.note}</Text>}
+        {report.history.map((entry, index) => <View key={`${entry.createdAt}-${index}`} style={styles.timelineRow}>
+          <View importantForAccessibility="no-hide-descendants" style={styles.timelineTrack}>
+            {index < report.history.length - 1 && <View style={styles.timelineLine} />}
+            <View style={[styles.timelineDot, index === 0 && styles.timelineDotLatest]} />
+          </View>
+          <View style={styles.timelineContent}>
+            <Text style={[ui.body, { fontWeight: '600' }]}>{statuses[entry.status]}</Text>
+            <Text style={ui.muted}>{localDate(entry.createdAt)}</Text>
+            {entry.actor && <Text style={ui.muted}>{entry.actor.name}</Text>}
+            {entry.note && <Text style={ui.muted}>{entry.note}</Text>}
+          </View>
         </View>)}
       </View>
     </>}
@@ -134,6 +138,18 @@ export function ReportDetailScreen({ session, id, onReport }: { session: Session
     <Button secondary label="Обновить карточку" disabled={loading} onPress={() => void load()} />
   </PageView>;
 }
+
+const styles = StyleSheet.create({
+  overview: { backgroundColor: color.cream, borderColor: '#E8CBB8', padding: 18 },
+  overviewMeta: { borderTopWidth: 1, borderColor: '#E8CBB8', marginTop: 3, paddingTop: 10, gap: 2 },
+  timelineRow: { flexDirection: 'row', gap: 10 },
+  timelineTrack: { width: 14, alignItems: 'center' },
+  timelineDot: { width: 9, height: 9, marginTop: 7, borderRadius: 5, borderWidth: 1.5,
+    borderColor: color.accent, backgroundColor: color.white },
+  timelineDotLatest: { backgroundColor: color.accent },
+  timelineLine: { position: 'absolute', top: 12, bottom: -17, width: 1, backgroundColor: color.line },
+  timelineContent: { flex: 1, gap: 3, paddingBottom: 6 },
+});
 
 function ReportPhoto({ reportId, photoId, token }: { reportId: number; photoId: string; token: string }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DOCS_BASE } from '../config';
 import { statuses, type Status } from './api';
@@ -33,9 +33,13 @@ export const ui = StyleSheet.create({
   badgeText: { color: '#75400E', fontWeight: '700', fontSize: 13 },
 });
 
-export function PageView({ children, full = false, aboveTabs = false }: { children: ReactNode; full?: boolean; aboveTabs?: boolean }) {
+export function PageView({ children, full = false, aboveTabs = false, refreshing = false, onRefresh }: {
+  children: ReactNode; full?: boolean; aboveTabs?: boolean; refreshing?: boolean; onRefresh?: () => void;
+}) {
   return <SafeAreaView style={ui.page} edges={full ? ['top', 'bottom'] : aboveTabs ? [] : ['bottom']}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.stack}>{children}</ScrollView>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.stack}
+      refreshControl={onRefresh && <RefreshControl refreshing={refreshing} onRefresh={onRefresh}
+        colors={[color.accent]} tintColor={color.accent} />}>{children}</ScrollView>
   </SafeAreaView>;
 }
 
