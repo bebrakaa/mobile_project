@@ -2,13 +2,13 @@
   "expo": {
     "name": "Дорожный монитор",
     "slug": "road-monitor",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "android": {
       "package": "ru.bebrakaa.roadmonitor",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#983F1E"

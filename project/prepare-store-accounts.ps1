@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$ApiUrl = 'https://road-monitor-api.onrender.com',
     [string]$BundlePath,
     [PSCredential]$Administrator,
@@ -36,11 +36,12 @@ if (Test-Path -LiteralPath $BundlePath) {
 } elseif ($ShowAccounts) {
     throw 'Run account preparation first.'
 } else {
-    $suffix = [guid]::NewGuid().ToString('N').Substring(0,12)
+    $suffix = [guid]::NewGuid().ToString('N').Substring(0,8)
+    $displayNames = @{ RESIDENT = 'Алексей Соколов'; MODERATOR = 'Мария Кузнецова'; INSPECTOR = 'Дмитрий Волков' }
     $accounts = foreach ($role in 'RESIDENT', 'MODERATOR', 'INSPECTOR') {
-        $label = $role.ToLowerInvariant()
-        [ordered]@{ role = $role; email = "rustore-$label-$suffix@example.test"
-            name = "Road Monitor Demo $role"; password = [guid]::NewGuid().ToString('N') }
+        $label = @{ RESIDENT = 'r'; MODERATOR = 'm'; INSPECTOR = 'i' }[$role]
+        [ordered]@{ role = $role; email = "$label$suffix@example.test"
+            name = $displayNames[$role]; password = [guid]::NewGuid().ToString('N').Substring(0,16) }
     }
     $bundle = [pscustomobject]@{ apiUrl = $ApiUrl; requestKey = [guid]::NewGuid().ToString(); accounts = $accounts }
     New-Item -ItemType Directory -Path (Split-Path -Parent $BundlePath) -Force | Out-Null
@@ -55,16 +56,33 @@ if ($ShowAccounts) {
 
 if (-not $Administrator) { $Administrator = Get-Credential -Message 'Enter the demo API administrator email and password' }
 if (-not $Administrator) { throw 'Administrator sign-in was cancelled.' }
-$admin = Invoke-RoadApi '/auth/login' POST $null @{ email = $Administrator.UserName; password = $Administrator.GetNetworkCredential().Password }
+try {
+    $admin = Invoke-RoadApi '/auth/login' POST $null @{ email = $Administrator.UserName.Trim(); password = $Administrator.GetNetworkCredential().Password }
+} catch {
+    if ([int]$_.Exception.Response.StatusCode -eq 401) {
+        throw 'Administrator sign-in rejected by the API (401). Use the application administrator email and password for this server.'
+    }
+    throw
+}
 if ($admin.user.role -ne 'ADMIN') { throw 'This account does not have the ADMIN role.' }
 $tokens = @{}
 foreach ($account in $bundle.accounts) {
     try {
         Invoke-RoadApi '/admin/accounts' POST $admin.token $account | Out-Null
     } catch {
+        if ([int]$_.Exception.Response.StatusCode -eq 401) {
+            throw "The API rejected the administrator session while creating the $($account.role) account (401)."
+        }
         if ([int]$_.Exception.Response.StatusCode -ne 409) { throw }
     }
-    $session = Invoke-RoadApi '/auth/login' POST $null @{ email = $account.email; password = $account.password }
+    try {
+        $session = Invoke-RoadApi '/auth/login' POST $null @{ email = $account.email; password = $account.password }
+    } catch {
+        if ([int]$_.Exception.Response.StatusCode -eq 401) {
+            throw "The API rejected sign-in for the $($account.role) test account (401)."
+        }
+        throw
+    }
     if ($session.user.role -cne $account.role) { throw "Unexpected role for $($account.email)." }
     $tokens[$account.role] = $session
 }
@@ -86,7 +104,9 @@ try {
 } finally { $graphics.Dispose(); $image.Dispose(); $stream.Dispose() }
 $report = Invoke-RoadApi '/reports' POST $tokens.RESIDENT.token @{
     requestKey = $bundle.requestKey; typeId = 'pothole'; latitude = 56.129; longitude = 40.407
-    address = 'Demo point near Vladimir (synthetic)'; description = 'Synthetic road defect for store review'; photo = $photo
+    address = 'Владимир, проезд у жилого квартала'
+    description = 'На проезжей части образовалась выбоина. В дождь она заполняется водой, и водителям трудно заметить её заранее.'
+    photo = $photo
 }
 if ($report.status -eq 'PENDING') {
     Invoke-RoadApi "/reports/$($report.id)/status" PATCH $tokens.MODERATOR.token @{

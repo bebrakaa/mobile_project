@@ -49,4 +49,4 @@
 
 [Сверка с заданием](./requirements.md) · [Диаграммы](./architecture.md) · [Пояснительная записка](./report.md) · [Результаты и сценарии испытаний](./testing.md) · [Материалы публикации в RuStore](./rustore.md)
 
-Техническое состояние и результаты приёмки описаны в [readiness.md](./readiness.md). Сценарий показа и демонстрационные данные собраны в [demo.md](./demo.md). Последняя подписанная сборка — [1.0.4](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.4).
+Техническое состояние и результаты приёмки описаны в [readiness.md](./readiness.md). Сценарий показа и демонстрационные данные собраны в [demo.md](./demo.md). Текущий подписанный выпуск — [1.0.6](https://github.com/bebrakaa/mobile_project/releases/tag/v1.0.6), код версии 7. Поля карточки и доступ для модератора описаны в [комплекте RuStore](./store/console-copy.md).
